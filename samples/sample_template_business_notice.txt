@@ -1,0 +1,41 @@
+Template Name:
+Sample Business Notice EN
+
+Subject:
+[[if:Language=JA]]【[[Company]]】[[Name]] 様 ご利用プラン更新のご案内（[[Plan]]）[[else]][[Company]] Notice for [[Name]] ([[Plan]])[[endif]]
+
+Body:
+[[if:Language=JA]]
+[[Name]] 様
+
+CsvMail Sender のサンプルテンプレートです。
+
+このメールは [[if:Company]][[Company]] [[Department]] [[Title]] の [[Name]] 様[[else]][[Department]] [[Title]] の [[Name]] 様[[endif]] 宛てに、現在のご利用プランについてお知らせしています。
+
+現在のプラン: [[Plan]]
+有効期限: [[Expiration Date]]
+備考: [[Notes]]
+
+CSVの Language 列が JA の場合は、この日本語本文が使用されます。
+[[else]]
+Dear [[Name]],
+
+This is a sample template for CsvMail Sender.
+
+This notice is for [[if:Company]][[Name]], [[Title]] in the [[Department]] department at [[Company]][[else]][[Name]], [[Title]] in the [[Department]] department[[endif]].
+
+Current plan: [[Plan]]
+Expiration date: [[Expiration Date]]
+Notes: [[Notes]]
+
+CC, BCC, and attachments can be inserted automatically from the CSV columns when those columns contain values.
+Please edit this sample text to match your actual business use case before sending.
+
+Best regards,
+[[endif]]
+
+Settings:
+CC Column: CC
+BCC Column: BCC
+Attachment Column: Attachment
+Required Tags: Name, Plan, Expiration Date, Language

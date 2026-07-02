@@ -1,0 +1,5 @@
+Email,Name,Company,Department,Title,Plan,Expiration Date,Language,CC,BCC,Attachment,Notes
+john.smith@example.com,John Smith,Sample Trading Co.,Sales,Director,Standard,2026-06-30,EN,manager@example.com,,,Initial notice
+emily.johnson@example.jp,Emily Johnson,Test Manufacturing Ltd.,Development,Lead Engineer,Premium,2026-07-15,EN,lead@example.jp;support@example.jp,audit@example.jp,,Multiple CC/BCC sample
+michael.brown@example.net,Michael Brown,,Administration,Staff,Trial,2026-05-31,JA,,,,Company blank and Japanese branch sample
+sarah.davis@example.org,Sarah Davis,Demo Corporation,Marketing,Manager,Enterprise,2026-08-20,EN,marketing@example.org,,sample_attachment.txt,Attachment column sample

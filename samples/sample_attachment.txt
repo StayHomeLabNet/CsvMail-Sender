@@ -1,0 +1,3 @@
+This is a sample attachment file for CsvMail Sender.
+
+日本語を含む添付ファイル名・本文の送信確認にも利用できます。

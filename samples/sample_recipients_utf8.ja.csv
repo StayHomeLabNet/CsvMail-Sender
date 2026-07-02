@@ -1,0 +1,5 @@
+メール,氏名,会社名,部署,役職,プラン,有効期限,言語,CC,BCC,添付ファイル,備考
+yamada.taro@example.com,山田 太郎,サンプル商事,営業部,部長,Standard,2026-06-30,JA,manager@example.com,,,初回案内
+suzuki.hanako@example.jp,鈴木 花子,テスト製作所,開発部,主任,Premium,2026-07-15,JA,lead@example.jp;support@example.jp,audit@example.jp,,CC/BCC 複数指定の確認
+tanaka.ichiro@example.net,田中 一郎,,総務部,担当,Trial,2026-05-31,EN,,,,会社名空欄と英語分岐の確認
+sato.mika@example.org,佐藤 美佳,デモ株式会社,マーケティング部,マネージャー,Enterprise,2026-08-20,JA,marketing@example.org,,sample_attachment.txt,添付列の確認

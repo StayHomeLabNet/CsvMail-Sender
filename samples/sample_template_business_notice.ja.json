@@ -1,0 +1,18 @@
+{
+  "Name": "Sample Business Notice JA",
+  "Subject": "[[if:言語=JA]]【[[会社名]]】[[氏名]] 様 ご利用プラン更新のご案内（[[プラン]]）[[else]][[会社名]] Notice for [[氏名]] ([[プラン]])[[endif]]",
+  "Body": "[[if:言語=JA]]\r\n[[氏名]] 様\r\n\r\nいつもお世話になっております。\r\nCsvMail Sender のサンプルテンプレートです。\r\n\r\n[[if:会社名]][[会社名]] [[部署]] [[役職]] の [[氏名]] 様[[else]][[部署]] [[役職]] の [[氏名]] 様[[endif]] 宛てに、現在のご利用プランについてご案内いたします。\r\n\r\n現在のプラン: [[プラン]]\r\n有効期限: [[有効期限]]\r\n備考: [[備考]]\r\n\r\nCSVの 言語 列が JA の場合は、この日本語本文が使用されます。\r\n[[else]]\r\nDear [[氏名]],\r\n\r\nThis is a sample English message rendered from the Japanese sample CSV.\r\n\r\nThis notice is for [[if:会社名]][[氏名]], [[役職]] in the [[部署]] department at [[会社名]][[else]][[氏名]], [[役職]] in the [[部署]] department[[endif]].\r\n\r\nCurrent plan: [[プラン]]\r\nExpiration date: [[有効期限]]\r\nNotes: [[備考]]\r\n\r\nCSV rows whose 言語 value is not JA use this English body.\r\n[[endif]]",
+  "BodyFormat": 0,
+  "CcAddresses": "",
+  "BccAddresses": "",
+  "CcColumnName": "CC",
+  "BccColumnName": "BCC",
+  "AttachmentColumnName": "添付ファイル",
+  "CommonAttachmentPaths": [],
+  "RequiredTags": [
+    "氏名",
+    "プラン",
+    "有効期限",
+    "言語"
+  ]
+}
