@@ -1,4 +1,29 @@
-# CsvMail Sender
+# ✉️ CsvMail Sender
+
+## CSV-based personalized email sender for Windows with templates, previews, SMTP profiles, and preflight checks
+
+**CsvMail Sender sends personalized email from CSV data, with template tags, message previews, preflight checks, SMTP profiles, attachments, send scheduling, and safer send history handling.**
+
+[Official Website](https://stayhomelab.net/en/what-is-csvmail-sender/) | [English](README.md) | [日本語](README.ja.md)
+
+[Overview](#overview) ・ [Screenshots](#screenshots) ・ [Key Features](#key-features) ・ [Requirements](#requirements) ・ [Build](#build) ・ [Quick Start](#quick-start) ・ [Template Tags](#template-tags) ・ [SMTP Settings](#smtp-settings) ・ [Documentation](#documentation) ・ [Safety Notes](#safety-notes)
+
+![version](https://img.shields.io/badge/version-1.0.3-blue)
+![license](https://img.shields.io/badge/license-MIT-green)
+![platform](https://img.shields.io/badge/platform-Windows-orange)
+![app](https://img.shields.io/badge/app-WinForms-purple)
+![language](https://img.shields.io/badge/language-C%23-blueviolet)
+![csv](https://img.shields.io/badge/CSV-supported-brightgreen)
+![smtp](https://img.shields.io/badge/SMTP-MailKit-lightgrey)
+
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20StayHomeLabNet-ff5e5b?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/stayhomelabnet)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support%20StayHomeLabNet-ffdd00?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/stayhomelabnet)
+
+**If CsvMail Sender is useful to you, please consider supporting the project.**
+
+---
+
+## Overview
 
 CsvMail Sender is a Windows Forms app for sending personalized email from CSV data. It loads one CSV file or a folder of CSV files, replaces template tags with row values, previews generated messages, checks for problems before sending, and sends selected rows through SMTP.
 

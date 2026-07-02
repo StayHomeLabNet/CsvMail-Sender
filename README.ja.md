@@ -1,4 +1,29 @@
-# CsvMail Sender
+# ✉️ CsvMail Sender
+
+## CSVデータから差し込みメールを作成・確認・SMTP送信するWindows Formsアプリ
+
+**CsvMail Sender は、CSVの行データをメールテンプレートに差し込み、プレビュー、送信前チェック、SMTPプロファイル、添付ファイル、スケジュール送信、送信履歴管理を備えたメール送信アプリです。**
+
+[公式サイト](https://stayhomelab.net/csvmail-sender/) | [English](README.md) | [日本語](README.ja.md)
+
+[概要](#概要) ・ [スクリーンショット](#スクリーンショット) ・ [主な機能](#主な機能) ・ [動作環境](#動作環境) ・ [ビルド](#ビルド) ・ [基本的な使い方](#基本的な使い方) ・ [テンプレートタグ](#テンプレートタグ) ・ [SMTP設定](#smtp設定) ・ [ドキュメント](#ドキュメント) ・ [注意事項](#注意事項)
+
+![version](https://img.shields.io/badge/version-1.0.3-blue)
+![license](https://img.shields.io/badge/license-MIT-green)
+![platform](https://img.shields.io/badge/platform-Windows-orange)
+![app](https://img.shields.io/badge/app-WinForms-purple)
+![language](https://img.shields.io/badge/language-C%23-blueviolet)
+![csv](https://img.shields.io/badge/CSV-supported-brightgreen)
+![smtp](https://img.shields.io/badge/SMTP-MailKit-lightgrey)
+
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20StayHomeLabNet-ff5e5b?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/stayhomelabnet)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support%20StayHomeLabNet-ffdd00?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/stayhomelabnet)
+
+**CsvMail Sender が役に立った場合は、プロジェクトの支援をご検討ください。**
+
+---
+
+## 概要
 
 CsvMail Sender は、CSV の行データをメールテンプレートに差し込み、複数宛先へメール送信するための Windows Forms アプリです。1つのCSVファイル、またはフォルダー内の複数CSVを読み込み、差し込み後のメールをプレビューし、送信前チェックを行ったうえで、選択した行をSMTP経由で送信できます。
 
