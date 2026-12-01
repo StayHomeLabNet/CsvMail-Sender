@@ -11,5 +11,7 @@ public static class AppPaths
 
     public static string LogsDirectory => Path.Combine(AppDataDirectory, "logs");
 
+    public static string UpdatesDirectory => Path.Combine(AppDataDirectory, "updates");
+
     public static string SettingsFilePath => Path.Combine(AppDataDirectory, "settings.json");
 }

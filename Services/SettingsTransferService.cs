@@ -140,7 +140,11 @@ public sealed class SettingsTransferService
                 pair => CloneDraft(pair.Value)),
             SmtpProfiles = [],
             SelectedSmtpProfileName = string.Empty,
-            Smtp = new SmtpSettings()
+            Smtp = new SmtpSettings(),
+            CheckUpdatesOnStartup = source.CheckUpdatesOnStartup,
+            AutoUpdateEnabled = source.AutoUpdateEnabled,
+            UpdateCheckIntervalHours = source.UpdateCheckIntervalHours,
+            SkippedUpdateVersion = source.SkippedUpdateVersion
         };
     }
 

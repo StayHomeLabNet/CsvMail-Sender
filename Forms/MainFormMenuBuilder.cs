@@ -53,6 +53,8 @@ internal static class MainFormMenuBuilder
         settingsMenu.DropDownItems.Add(languageMenu);
 
         var helpMenu = new ToolStripMenuItem("Help");
+        helpMenu.DropDownItems.Add("Check for Updates...", null, (_, _) => parts.OpenUpdates());
+        helpMenu.DropDownItems.Add(new ToolStripSeparator());
         helpMenu.DropDownItems.Add("About", null, (_, _) => MessageBox.Show($"CsvMail Sender {GetAppVersion()}"));
 
         menuStrip.Items.Add(fileMenu);
@@ -89,6 +91,7 @@ internal sealed record MainFormMenuParts(
     Action OpenSendHistory,
     Action OpenSmtpSettings,
     Action OpenSendLogSettings,
+    Action OpenUpdates,
     Action<UiMode> ChangeUiMode,
     Action<AppLanguage> ChangeLanguage,
     Action<ToolStripMenuItem> SetToggleLeftPanelMenuItem,

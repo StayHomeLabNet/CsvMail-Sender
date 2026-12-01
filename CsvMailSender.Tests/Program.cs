@@ -70,7 +70,11 @@ var tests = new (string Name, Action Test)[]
     ("EmailValidator and RecipientResolver handle quoted commas and display names", SecurityAndBugFixTests.HandlesQuotedDisplayNamesAndRejectsMultipleTo),
     ("PreflightCheckService and ReportExporter handle syntax/empty-to/info-only rows", SecurityAndBugFixTests.PreflightHandlesSyntaxEmptyToAndOkReportClass),
     ("TagDetails, CsvSelection, and MailPreviewFilter fixes work as expected", SecurityAndBugFixTests.VerifiesTagAttachmentRateFileQualityAndLocalizedFilter),
-    ("SmtpMailSender reuses single connection across batch session", SecurityAndBugFixTests.ReusesSingleSmtpConnectionAcrossBatchSession)
+    ("SmtpMailSender reuses single connection across batch session", SecurityAndBugFixTests.ReusesSingleSmtpConnectionAcrossBatchSession),
+    ("AppUpdateService parses releases, selects platform asset, and enforces URL allowlist", AppUpdateServiceTests.ParsesReleasesSelectsAssetAndEnforcesAllowlist),
+    ("AppUpdateService verifies SHA-256 digest and blocks tampered/redirected downloads", AppUpdateServiceTests.VerifiesSha256AndBlocksBadRedirects),
+    ("AppUpdateService builds safe Windows self-replace PowerShell launcher", AppUpdateServiceTests.BuildsSafeWindowsSelfReplaceScript),
+    ("AppUpdate settings persist and transfer cleanly", AppUpdateServiceTests.UpdateSettingsPersistAndTransfer)
 };
 
 var passed = 0;
@@ -2117,5 +2121,187 @@ internal static class SecurityAndBugFixTests
     private sealed class ThrowingLogWriterSmtpStub : SmtpMailSender
     {
         public override Task SendAsync(SmtpSettings settings, GeneratedMail mail, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+}
+
+internal static class AppUpdateServiceTests
+{
+    public static void ParsesReleasesSelectsAssetAndEnforcesAllowlist()
+    {
+        Assert.True(AppUpdateService.IsNewerVersion("1.0.4", "v1.0.5"));
+        Assert.False(AppUpdateService.IsNewerVersion("1.0.4", "v1.0.4"));
+        Assert.False(AppUpdateService.IsNewerVersion("1.0.5", "v1.0.4"));
+        Assert.True(AppUpdateService.IsVersionSkipped("v1.0.5", "1.0.5"));
+        Assert.False(AppUpdateService.IsVersionSkipped("v1.0.6", "1.0.5"));
+        Assert.True(AppUpdateService.ShouldTriggerPeriodicCheck(true, 6, 0, 1000));
+        Assert.False(AppUpdateService.ShouldTriggerPeriodicCheck(false, 6, 0, 1000));
+        Assert.False(AppUpdateService.ShouldTriggerPeriodicCheck(true, 0, 1000, 999999999));
+
+        Assert.True(AppUpdateService.IsAllowedDownloadUrl("https://github.com/StayHomeLabNet/CsvMail-Sender/releases/download/v1.0.4/CsvMailSender.exe"));
+        Assert.True(AppUpdateService.IsAllowedDownloadUrl("https://objects.githubusercontent.com/github-production-release-asset-2e65be/abc"));
+        Assert.False(AppUpdateService.IsAllowedDownloadUrl("http://github.com/StayHomeLabNet/CsvMail-Sender/releases/download/v1.0.4/CsvMailSender.exe"));
+        Assert.False(AppUpdateService.IsAllowedDownloadUrl("https://github.com/OtherUser/OtherRepo/releases/download/v1.0.4/CsvMailSender.exe"));
+        Assert.False(AppUpdateService.IsAllowedDownloadUrl("https://evil.example/CsvMailSender.exe"));
+        Assert.Equal("CsvMailSender.exe", AppUpdateService.SanitizeDownloadFileName("https://github.com/StayHomeLabNet/CsvMail-Sender/releases/download/v1.0.4/CsvMailSender.exe?raw=1"));
+
+        var json = """
+[
+  {
+    "tag_name": "v1.0.6-beta.1",
+    "prerelease": true,
+    "draft": false,
+    "html_url": "https://github.com/StayHomeLabNet/CsvMail-Sender/releases/tag/v1.0.6-beta.1",
+    "assets": []
+  },
+  {
+    "tag_name": "v1.0.5",
+    "name": "v1.0.5",
+    "prerelease": false,
+    "draft": false,
+    "html_url": "https://github.com/StayHomeLabNet/CsvMail-Sender/releases/tag/v1.0.5",
+    "body": "Update notes",
+    "assets": [
+      {
+        "name": "CsvMailSender.exe",
+        "browser_download_url": "https://github.com/StayHomeLabNet/CsvMail-Sender/releases/download/v1.0.5/CsvMailSender.exe",
+        "size": 100,
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "name": "CsvMailSenderARM64.exe",
+        "browser_download_url": "https://github.com/StayHomeLabNet/CsvMail-Sender/releases/download/v1.0.5/CsvMailSenderARM64.exe",
+        "size": 200,
+        "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    ]
+  }
+]
+""";
+
+        var x64Info = AppUpdateService.ParseReleasesJson(json, "1.0.4", System.Runtime.InteropServices.Architecture.X64);
+        var armInfo = AppUpdateService.ParseReleasesJson(json, "1.0.4", System.Runtime.InteropServices.Architecture.Arm64);
+
+        Assert.True(x64Info.HasUpdate);
+        Assert.Equal("1.0.5", x64Info.LatestVersion);
+        Assert.Equal("CsvMailSender.exe", x64Info.PrimaryAsset!.Name);
+        Assert.Equal("CsvMailSenderARM64.exe", armInfo.PrimaryAsset!.Name);
+    }
+
+    public static void VerifiesSha256AndBlocksBadRedirects()
+    {
+        var updatesDir = TestFiles.CreateDirectory("app_updates_test");
+        var payload = Encoding.UTF8.GetBytes("mock-exe-binary-content");
+        var validHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(payload)).ToLowerInvariant();
+        var badHash = new string('0', 64);
+
+        var service = new AppUpdateService(updatesDir, () => new StubHttpHandler(url =>
+        {
+            if (url.Contains("redirect-evil", StringComparison.Ordinal))
+            {
+                var redirect = new HttpResponseMessage(System.Net.HttpStatusCode.Found);
+                redirect.Headers.Location = new Uri("https://evil.example/payload.exe");
+                return redirect;
+            }
+
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(payload)
+            };
+        }));
+
+        var validAsset = new AppUpdateAsset(
+            "CsvMailSender.exe",
+            "https://github.com/StayHomeLabNet/CsvMail-Sender/releases/download/v1.0.5/CsvMailSender.exe",
+            payload.Length,
+            $"sha256:{validHash}");
+        var result = service.DownloadUpdateAsync(validAsset).GetAwaiter().GetResult();
+
+        Assert.True(result.Verified);
+        Assert.Equal(validHash, result.Sha256);
+        Assert.True(File.Exists(result.FilePath));
+
+        var tamperedAsset = new AppUpdateAsset(
+            "CsvMailSender.exe",
+            "https://github.com/StayHomeLabNet/CsvMail-Sender/releases/download/v1.0.5/CsvMailSender.exe",
+            payload.Length,
+            $"sha256:{badHash}");
+        Assert.Throws<InvalidOperationException>(() => service.DownloadUpdateAsync(tamperedAsset).GetAwaiter().GetResult());
+
+        var badRedirectAsset = new AppUpdateAsset(
+            "CsvMailSender.exe",
+            "https://github.com/StayHomeLabNet/CsvMail-Sender/releases/download/v1.0.5/redirect-evil.exe",
+            payload.Length,
+            null);
+        Assert.Throws<InvalidOperationException>(() => service.DownloadUpdateAsync(badRedirectAsset).GetAwaiter().GetResult());
+
+        Assert.Throws<InvalidOperationException>(() => service.ValidateDownloadedUpdatePath(Path.Combine(TestFiles.Root, "outside.exe")));
+    }
+
+    public static void BuildsSafeWindowsSelfReplaceScript()
+    {
+        var scriptWithRestart = AppUpdateService.BuildWindowsSelfReplacePowerShellScript(
+            12345,
+            @"C:\Users\O'Brien\AppData\Roaming\CsvMailSender\updates\CsvMailSender.exe",
+            @"C:\Tools\CsvMailSender.exe",
+            relaunch: true);
+
+        Assert.Contains("$pidToWait = 12345", scriptWithRestart);
+        Assert.Contains("O''Brien", scriptWithRestart);
+        Assert.Contains("Start-Process -FilePath 'C:\\Tools\\CsvMailSender.exe'", scriptWithRestart);
+
+        var scriptNoRestart = AppUpdateService.BuildWindowsSelfReplacePowerShellScript(
+            12345,
+            @"C:\updates\CsvMailSender.exe",
+            @"C:\Tools\CsvMailSender.exe",
+            relaunch: false);
+
+        Assert.DoesNotContain("Start-Process", scriptNoRestart, StringComparison.Ordinal);
+    }
+
+    public static void UpdateSettingsPersistAndTransfer()
+    {
+        var dir = TestFiles.CreateDirectory("update_settings_persist");
+        var store = new SettingsStore(dir);
+        var settings = new AppSettings
+        {
+            CheckUpdatesOnStartup = false,
+            AutoUpdateEnabled = true,
+            UpdateCheckIntervalHours = 12,
+            SkippedUpdateVersion = "1.0.5",
+            LastUpdateCheckUtcMs = 1700000000000
+        };
+
+        store.Save(settings);
+        var loaded = store.Load();
+        Assert.False(loaded.CheckUpdatesOnStartup);
+        Assert.True(loaded.AutoUpdateEnabled);
+        Assert.Equal(12, loaded.UpdateCheckIntervalHours);
+        Assert.Equal("1.0.5", loaded.SkippedUpdateVersion);
+        Assert.Equal(1700000000000, loaded.LastUpdateCheckUtcMs);
+
+        var bundlePath = Path.Combine(dir, "bundle.json");
+        var transfer = new SettingsTransferService();
+        transfer.Export(bundlePath, loaded, []);
+        var imported = transfer.Import(bundlePath, new SmtpSettings(), [], string.Empty);
+
+        Assert.False(imported.Settings.CheckUpdatesOnStartup);
+        Assert.True(imported.Settings.AutoUpdateEnabled);
+        Assert.Equal(12, imported.Settings.UpdateCheckIntervalHours);
+        Assert.Equal("1.0.5", imported.Settings.SkippedUpdateVersion);
+    }
+
+    private sealed class StubHttpHandler : HttpMessageHandler
+    {
+        private readonly Func<string, HttpResponseMessage> _responder;
+
+        public StubHttpHandler(Func<string, HttpResponseMessage> responder)
+        {
+            _responder = responder;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(_responder(request.RequestUri?.ToString() ?? string.Empty));
+        }
     }
 }

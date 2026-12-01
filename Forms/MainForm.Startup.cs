@@ -85,6 +85,7 @@ public sealed partial class MainForm
             SetStartupProgress("Ready", 100);
             LogStartupStep("startup-ready");
             ScheduleStartupProgressHide();
+            _appUpdateController.StartBackgroundChecks();
         }
         catch (Exception ex)
         {

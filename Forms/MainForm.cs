@@ -28,6 +28,7 @@ public sealed partial class MainForm : Form
     private readonly TemplateWorkflowController _templateWorkflow;
     private readonly SettingsTransferWorkflowController _settingsTransferWorkflow;
     private readonly SmtpWorkflowController _smtpWorkflow;
+    private readonly AppUpdateController _appUpdateController;
 
     private readonly FixedHeightComboBox _cmbCsvLoadProfile = new() { Width = 220 };
     private readonly TextBox _txtCsvPath = new() { MinimumSize = new Size(CsvPathMinimumWidth, 0) };
@@ -129,6 +130,11 @@ public sealed partial class MainForm : Form
     private ToolStripMenuItem? _japaneseLanguageMenuItem;
     private Button? _btnToggleTemplateDetails;
     private System.Windows.Forms.Timer? _startupHideTimer;
+    private Panel? _updateBannerPanel;
+    private Label? _lblUpdateBanner;
+    private Button? _btnOpenUpdateDialog;
+    private Button? _btnDismissUpdateBanner;
+    private bool _updateBannerDismissed;
 
     public MainForm(SettingsStore settingsStore, TemplateStore templateStore)
     {
@@ -227,6 +233,13 @@ public sealed partial class MainForm : Form
             () => _settings,
             GetCurrentSmtpSettings,
             SaveSettings);
+        _appUpdateController = new AppUpdateController(
+            this,
+            () => _settings,
+            SaveSettings,
+            () => _hasTemplateDraftChanges,
+            SaveTemplateDraftIfNeeded,
+            UpdateBannerFromUpdateState);
         _tagUpdateTimer.Tick += (_, _) =>
         {
             _tagUpdateTimer.Stop();
@@ -259,6 +272,7 @@ public sealed partial class MainForm : Form
         {
             _csvWorkflow.StopFolderWatcher();
             SaveTemplateDraftIfNeeded();
+            _appUpdateController.ApplyPendingUpdateOnExitIfScheduled();
         };
     }
 
@@ -277,6 +291,7 @@ public sealed partial class MainForm : Form
             _smtpWorkflow.OpenSendHistory,
             _smtpWorkflow.OpenSmtpSettings,
             OpenSendLogSettings,
+            () => _appUpdateController.OpenUpdateDialog(),
             ChangeUiMode,
             ChangeLanguage,
             item => _toggleLeftPanelMenuItem = item,
@@ -488,7 +503,9 @@ public sealed partial class MainForm : Form
             Dock = DockStyle.Fill,
             Padding = new Padding(12, 36, 12, 12)
         };
+        var updateBanner = BuildUpdateBanner();
         hostPanel.Controls.Add(contentLayout);
+        hostPanel.Controls.Add(updateBanner);
         Controls.Add(hostPanel);
         hostPanel.Resize += (_, _) => _leftPanelController.ApplyLayout();
         Shown += (_, _) =>
@@ -832,6 +849,7 @@ public sealed partial class MainForm : Form
         UpdateUiModeMenuChecks();
         UpdateToggleLeftPanelMenuText();
         ApplyTemplateDetailsVisibility();
+        UpdateBannerFromUpdateState(_appUpdateController.LatestInfo, _appUpdateController.DownloadedUpdate);
     }
 
     private void OpenSendLogSettings()
@@ -889,6 +907,7 @@ public sealed partial class MainForm : Form
 
         _isTemplateDetailsVisible = !_isTemplateDetailsVisible;
         ApplyTemplateDetailsVisibility();
+        UpdateBannerFromUpdateState(_appUpdateController.LatestInfo, _appUpdateController.DownloadedUpdate);
     }
 
     private void ApplyTemplateDetailsVisibility()
@@ -934,6 +953,7 @@ public sealed partial class MainForm : Form
             }
 
             ApplyTemplateDetailsVisibility();
+        UpdateBannerFromUpdateState(_appUpdateController.LatestInfo, _appUpdateController.DownloadedUpdate);
 
             if (_dgvTagDetails is not null)
             {
@@ -994,9 +1014,100 @@ public sealed partial class MainForm : Form
             _tagDisplay.UpdateAvailableTags(includeDetails: false);
             _tagToolTip.Dispose();
             _tagInsertion.Dispose();
+            _appUpdateController.Dispose();
         }
 
         base.Dispose(disposing);
+    }
+
+    private Panel BuildUpdateBanner()
+    {
+        var panel = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = 40,
+            BackColor = UiStyle.SurfaceMuted,
+            Padding = new Padding(10, 4, 10, 4),
+            Visible = false
+        };
+
+        var label = new Label
+        {
+            AutoSize = true,
+            Dock = DockStyle.Left,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Padding = new Padding(0, 6, 12, 0),
+            ForeColor = UiStyle.Accent
+        };
+
+        var btnOpen = new Button { Text = "Check & Update" };
+        var btnDismiss = new Button { Text = "Dismiss" };
+        UiStyle.ApplyButtonStyle(btnOpen, btnDismiss);
+        UiStyle.ApplyPrimaryButtonStyle(btnOpen);
+
+        var buttons = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Right,
+            AutoSize = true,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = false,
+            Margin = new Padding(0)
+        };
+        buttons.Controls.Add(btnOpen);
+        buttons.Controls.Add(btnDismiss);
+
+        btnOpen.Click += (_, _) => _appUpdateController.OpenUpdateDialog();
+        btnDismiss.Click += (_, _) =>
+        {
+            _updateBannerDismissed = true;
+            if (_updateBannerPanel is not null)
+            {
+                _updateBannerPanel.Visible = false;
+            }
+        };
+
+        panel.Controls.Add(label);
+        panel.Controls.Add(buttons);
+
+        _updateBannerPanel = panel;
+        _lblUpdateBanner = label;
+        _btnOpenUpdateDialog = btnOpen;
+        _btnDismissUpdateBanner = btnDismiss;
+        return panel;
+    }
+
+    private void UpdateBannerFromUpdateState(AppUpdateInfo? info, AppUpdateDownloadResult? downloaded)
+    {
+        if (_updateBannerPanel is null || _lblUpdateBanner is null || IsDisposed)
+        {
+            return;
+        }
+
+        var show = info is not null &&
+                   info.HasUpdate &&
+                   !_updateBannerDismissed &&
+                   !AppUpdateService.IsVersionSkipped(info.LatestVersion, _settings.SkippedUpdateVersion);
+
+        if (!show || info is null)
+        {
+            _updateBannerPanel.Visible = false;
+            return;
+        }
+
+        var hasDownloaded = downloaded is not null && File.Exists(downloaded.FilePath);
+        _lblUpdateBanner.Text = hasDownloaded
+            ? string.Format(LocalizationService.T("Update v{0} is downloaded and ready to install."), info.LatestVersion)
+            : string.Format(LocalizationService.T("A new version (v{0}) is available."), info.LatestVersion);
+        if (_btnOpenUpdateDialog is not null)
+        {
+            _btnOpenUpdateDialog.Text = LocalizationService.T(hasDownloaded ? "Update & Restart" : "Check & Update");
+        }
+        if (_btnDismissUpdateBanner is not null)
+        {
+            _btnDismissUpdateBanner.Text = LocalizationService.T("Dismiss");
+        }
+
+        _updateBannerPanel.Visible = true;
     }
 
 }

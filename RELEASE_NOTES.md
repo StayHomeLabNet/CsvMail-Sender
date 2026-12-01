@@ -23,6 +23,7 @@ CsvMail Sender v1.0.4 is a security, reliability, and performance release focuse
 - **Unified MimeKit Address Parsing**: Unified validation, splitting, and message construction on `MimeKit`, supporting quoted display names containing commas (such as `"Yamada, Taro" <taro@example.com>`) and safe `From Name` overrides.
 - **Preflight Check & Dry-Run HTML Report Fixes**: Added `Template Syntax Error` and `Unsafe Attachment Path` issues, eliminated duplicate `Empty To` + `Invalid Email` reporting on blank addresses, and kept info-only rows (`No Attachments`, `Same Domain Concentration`) green (`ok-row`) in exported HTML reports.
 - **Batch SMTP Connection Reuse & UI Polish**: Reused a single SMTP connection across a batch send session (with automatic reconnect on disconnect), fixed CSV-folder-relative attachment existence rates in Tag Details, preserved `FileQuality` when filtering folder CSVs, localized `Mail Preview` status filtering, refreshed `Send Progress` / `Send History` state after retrying or resending, and explicitly disposed dynamic WinForms controls, tooltips, timers, and wait handles.
+- **In-App Software Updates**: Added an Onigiri Editor-style in-app updater (`Help > Check for Updates...`) supporting startup/periodic GitHub Releases checks, an update notification banner, release notes view, architecture-aware `.exe` downloads restricted to official GitHub Releases URLs with SHA-256 verification, in-place self-replacement & restart (or apply on exit), version skipping, and quick update settings.
 - Updated README, release notes, and English/Japanese user manuals for `v1.0.4`.
 
 ---
@@ -50,6 +51,7 @@ CsvMail Sender v1.0.4 は、HTML差し込み・プレビューのセキュリテ
 - **MimeKitベースのアドレス検証・分割統一**: カンマを含む引用符付き表示名（`"Yamada, Taro" <taro@example.com>`）のCC/BCC分割や、差出人名併用時の安全なメッセージ構築に対応しました。
 - **送信前チェックとHTMLレポートの改善**: `テンプレート構文エラー` と `安全でない添付パス` の表示を追加し、宛先空欄時の二重エラー計上を解消、ドライランHTMLレポートで `Info` のみの正常行が緑（`ok-row`）で表示されるようにしました。
 - **SMTP接続再利用とUI/リソース管理の改善**: バッチ送信中の単一SMTP接続再利用（切断時は自動再接続）、タグ詳細での相対添付ファイル存在率の修正、フォルダーCSV選択時の品質情報保持、日本語UIでのStatusフィルター対応、再送後の画面状態更新、動的生成コントロール・ツールチップ・タイマー等の明示的破棄を実装しました。
+- **アプリ内バージョン更新機能**: Onigiri Editor と同様のアプリ内アップデート機能（`ヘルプ > アップデートを確認...`）を追加しました。起動時/定期的な GitHub リリース確認、更新通知バナー、リリースノート表示、公式GitHub Releases URLのみを許可し SHA-256 検証を行うバイナリダウンロード、自己置換によるワンクリック更新＆再起動（または終了時適用）、バージョン単位のスキップ、確認間隔などのクイック設定に対応しています。
 - README、リリースノート、英語/日本語ユーザーマニュアルを `v1.0.4` 向けに更新しました。
 
 ---

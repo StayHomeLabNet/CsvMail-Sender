@@ -69,6 +69,7 @@ Current version: `v1.0.4`
 - Switch between English and Japanese UI.
 - Switch between Basic and Advanced UI modes.
 - Export/import settings and open the settings file location.
+- Check for, download (with SHA-256 verification), and apply app updates in-app (`Help > Check for Updates...`).
 
 ## Requirements
 
@@ -110,6 +111,7 @@ dotnet run --project "CsvMailSender.Tests\CsvMailSender.Tests.csproj"
 - Unified email validation and recipient splitting on `MimeKit`, supporting quoted display names with commas (such as `"Yamada, Taro" <taro@example.com>`) and safe `From Name` overrides.
 - Improved `Preflight Check` and dry-run HTML reports (added `Template Syntax Error` and `Unsafe Attachment Path` issues, removed duplicate `Empty To` + `Invalid Email` reporting, and kept info-only rows green in HTML reports).
 - Reused a single SMTP connection across a batch send session (with automatic reconnect on disconnect), fixed CSV-folder-relative attachment existence rates in Tag Details, preserved `FileQuality` when filtering folder CSVs, localized `Mail Preview` status filtering, refreshed UI state after retrying/resending, and explicitly disposed dynamic WinForms controls and timers.
+- Added in-app version updates (`Help > Check for Updates...`) inspired by Onigiri Editor: startup/periodic GitHub Releases checks, non-intrusive update banner, release notes viewer, architecture-aware binary download with URL allowlisting and SHA-256 verification, in-place self-replacement & restart (or apply on exit), version skipping, and quick update settings.
 
 ## What's New in v1.0.3
 

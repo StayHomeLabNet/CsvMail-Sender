@@ -557,3 +557,20 @@ If `settings.json` is damaged, the app starts with default settings instead of b
 ### Some templates are missing
 
 If a template JSON file is damaged, the app skips that template and continues loading the others. Restore the template from `History` if a valid backup is available, or recreate it from your notes.
+
+## 21. In-App Software Updates
+
+Open:
+
+```text
+Help > Check for Updates...
+```
+
+CsvMail Sender can check GitHub Releases for new versions in the background on startup and periodically, or whenever you click `Check Now`.
+
+Features:
+
+- **Update Notification Banner**: When a newer version is available (and not skipped), a compact banner appears at the top of the main window with `Check & Update` and `Dismiss`.
+- **Safe Download & Verification**: Downloads are restricted to official `CsvMail-Sender` GitHub Releases URLs, automatically pick `CsvMailSender.exe` (x64) or `CsvMailSenderARM64.exe` (ARM64), and verify the SHA-256 digest when provided by GitHub Releases.
+- **Update & Restart / Apply on Exit**: After downloading, click `Update & Restart` to safely replace the running `.exe` (with `.bak` rollback protection) and relaunch, or check `Apply downloaded update when exiting` to apply it when you close the app.
+- **Skip & Quick Settings**: Skip a specific version, toggle startup update checks, enable automatic background downloads, and choose the check interval (`Startup only`, `1h`, `6h`, `12h`, `24h`).

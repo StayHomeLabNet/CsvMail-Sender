@@ -22,4 +22,9 @@ public sealed class AppSettings
     public List<SmtpProfile> SmtpProfiles { get; set; } = [];
     public string SelectedSmtpProfileName { get; set; } = string.Empty;
     public SmtpSettings Smtp { get; set; } = new();
+    public bool CheckUpdatesOnStartup { get; set; } = true;
+    public bool AutoUpdateEnabled { get; set; }
+    public int UpdateCheckIntervalHours { get; set; } = 6;
+    public string SkippedUpdateVersion { get; set; } = string.Empty;
+    public long LastUpdateCheckUtcMs { get; set; }
 }
