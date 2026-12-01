@@ -341,7 +341,16 @@ public static class LocalizationService
         ["Delete SMTP profile '{0}'?"] = "SMTP\u30d7\u30ed\u30d5\u30a1\u30a4\u30eb '{0}' \u3092\u524a\u9664\u3057\u307e\u3059\u304b\uff1f",
         ["Test Send Error"] = "\u30c6\u30b9\u30c8\u9001\u4fe1\u30a8\u30e9\u30fc",
         ["Set Test To or From Address before sending a test email."] = "\u30c6\u30b9\u30c8\u30e1\u30fc\u30eb\u9001\u4fe1\u524d\u306b Test To \u307e\u305f\u306f From Address \u3092\u8a2d\u5b9a\u3057\u3066\u304f\u3060\u3055\u3044\u3002",
-        ["Set Test To or From Address before sending a preview test email."] = "\u30d7\u30ec\u30d3\u30e5\u30fc\u30c6\u30b9\u30c8\u9001\u4fe1\u524d\u306b Test To \u307e\u305f\u306f From Address \u3092\u8a2d\u5b9a\u3057\u3066\u304f\u3060\u3055\u3044\u3002"
+        ["Set Test To or From Address before sending a preview test email."] = "\u30d7\u30ec\u30d3\u30e5\u30fc\u30c6\u30b9\u30c8\u9001\u4fe1\u524d\u306b Test To \u307e\u305f\u306f From Address \u3092\u8a2d\u5b9a\u3057\u3066\u304f\u3060\u3055\u3044\u3002",
+        ["Empty To"] = "\u5b9b\u5148\u304c\u7a7a",
+        ["The To address is empty."] = "\u5b9b\u5148\u30a2\u30c9\u30ec\u30b9\u304c\u7a7a\u3067\u3059\u3002",
+        ["Fill the recipient email address in the CSV before sending."] = "\u9001\u4fe1\u524d\u306bCSV\u306e\u5b9b\u5148\u30e1\u30fc\u30eb\u30a2\u30c9\u30ec\u30b9\u3092\u5165\u529b\u3057\u3066\u304f\u3060\u3055\u3044\u3002",
+        ["Template Syntax Error"] = "\u30c6\u30f3\u30d7\u30ec\u30fc\u30c8\u69cb\u6587\u30a8\u30e9\u30fc",
+        ["Unsafe Attachment Path"] = "\u5b89\u5168\u3067\u306a\u3044\u6dfb\u4ed8\u30d1\u30b9",
+        ["Check [[if:...]], [[else]], [[endif]], and [[tag]] brackets in the template."] = "\u30c6\u30f3\u30d7\u30ec\u30fc\u30c8\u5185\u306e [[if:...]]\u3001[[else]]\u3001[[endif]]\u3001\u304a\u3088\u3073 [[\u30bf\u30b0]] \u306e\u62ec\u5f27\u3092\u78ba\u8a8d\u3057\u3066\u304f\u3060\u3055\u3044\u3002",
+        ["Place row attachments inside the CSV folder using a relative path, without '..' or UNC paths."] = "\u884c\u3054\u3068\u306e\u6dfb\u4ed8\u30d5\u30a1\u30a4\u30eb\u306f\u3001'..' \u3084UNC\u30d1\u30b9\u3092\u4f7f\u308f\u305aCSV\u30d5\u30a9\u30eb\u30c0\u30fc\u5185\u306e\u76f8\u5bfe\u30d1\u30b9\u3067\u914d\u7f6e\u3057\u3066\u304f\u3060\u3055\u3044\u3002",
+        ["Uncheck or fix the {0} invalid selected row(s) before sending."] = "\u9001\u4fe1\u524d\u306b\u7121\u52b9\u306a\u9078\u629e\u884c\uff08{0}\u4ef6\uff09\u306e\u30c1\u30a7\u30c3\u30af\u3092\u5916\u3059\u304b\u3001\u4fee\u6b63\u3057\u3066\u304f\u3060\u3055\u3044\u3002",
+        ["The imported file includes common attachment paths. Clear them for safety? (Choose No to keep the paths)"] = "\u30a4\u30f3\u30dd\u30fc\u30c8\u3059\u308b\u30d5\u30a1\u30a4\u30eb\u306b\u5171\u901a\u6dfb\u4ed8\u30d5\u30a1\u30a4\u30eb\u30d1\u30b9\u304c\u542b\u307e\u308c\u3066\u3044\u307e\u3059\u3002\u5b89\u5168\u306e\u305f\u3081\u30af\u30ea\u30a2\u3057\u307e\u3059\u304b\uff1f\uff08\u30d1\u30b9\u3092\u7dad\u6307\u3059\u308b\u5834\u5408\u306f\u300c\u3044\u3044\u3048\u300d\u3092\u9078\u629e\u3057\u3066\u304f\u3060\u3055\u3044\uff09"
     };
 
     public static AppLanguage CurrentLanguage { get; private set; } = AppLanguage.English;
@@ -501,6 +510,8 @@ public static class LocalizationService
     [
         ("Unknown CSV tags:", "\u672a\u77e5\u306eCSV\u30bf\u30b0:"),
         ("Required tag values are empty:", "\u5fc5\u9808\u30bf\u30b0\u306e\u5024\u304c\u7a7a\u3067\u3059:"),
+        ("Blocked unsafe attachment path(s):", "\u5b89\u5168\u3067\u306a\u3044\u6dfb\u4ed8\u30d5\u30a1\u30a4\u30eb\u30d1\u30b9\u3092\u30d6\u30ed\u30c3\u30af\u3057\u307e\u3057\u305f:"),
+        ("Template syntax error:", "\u30c6\u30f3\u30d7\u30ec\u30fc\u30c8\u69cb\u6587\u30a8\u30e9\u30fc:"),
         ("Attachment files not found:", "\u6dfb\u4ed8\u30d5\u30a1\u30a4\u30eb\u304c\u898b\u3064\u304b\u308a\u307e\u305b\u3093:"),
         ("Invalid CC address(es):", "\u4e0d\u6b63\u306aCC\u30a2\u30c9\u30ec\u30b9:"),
         ("Invalid BCC address(es):", "\u4e0d\u6b63\u306aBCC\u30a2\u30c9\u30ec\u30b9:")

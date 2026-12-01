@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.RegularExpressions;
 using CsvMailSender.Models;
 
@@ -9,13 +10,13 @@ internal sealed class TemplateTextRenderer
     private readonly TemplateConditionalResolver _conditionalResolver = new();
     private readonly TemplateSyntaxValidator _syntaxValidator = new();
 
-    public RenderedTemplateText Render(string text, CsvRowData row)
+    public RenderedTemplateText Render(string text, CsvRowData row, bool encodeHtmlValues = false)
     {
         var missingTags = new List<string>();
         var emptyTags = new List<string>();
         var syntaxErrors = _syntaxValidator.Validate(text);
         var resolvedConditionals = _conditionalResolver.Resolve(text, row, missingTags);
-        var renderedText = ReplaceTags(resolvedConditionals, row, missingTags, emptyTags);
+        var renderedText = ReplaceTags(resolvedConditionals, row, missingTags, emptyTags, encodeHtmlValues);
 
         return new RenderedTemplateText(
             renderedText,
@@ -36,7 +37,7 @@ internal sealed class TemplateTextRenderer
             .Distinct(StringComparer.OrdinalIgnoreCase);
     }
 
-    private static string ReplaceTags(string text, CsvRowData row, List<string> missingTags, List<string> emptyTags)
+    private static string ReplaceTags(string text, CsvRowData row, List<string> missingTags, List<string> emptyTags, bool encodeHtmlValues)
     {
         return TagRegex.Replace(text, match =>
         {
@@ -53,11 +54,11 @@ internal sealed class TemplateTextRenderer
                     emptyTags.Add(key);
                 }
 
-                return value;
+                return encodeHtmlValues ? WebUtility.HtmlEncode(value) : value;
             }
 
             missingTags.Add(key);
-            return match.Value;
+            return encodeHtmlValues ? WebUtility.HtmlEncode(match.Value) : match.Value;
         });
     }
 
@@ -66,7 +67,6 @@ internal sealed class TemplateTextRenderer
         return tagName.Equals("else", StringComparison.OrdinalIgnoreCase) ||
                tagName.Equals("endif", StringComparison.OrdinalIgnoreCase);
     }
-
 }
 
 internal sealed record RenderedTemplateText(

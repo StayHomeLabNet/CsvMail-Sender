@@ -95,4 +95,15 @@ public sealed class ScheduledSendWaitForm : Form
 
         _lblCountdown.Text = $"{LocalizationService.T("Time Remaining")}: {remaining:dd\\.hh\\:mm\\:ss}";
     }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _timer.Stop();
+            _timer.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
 }

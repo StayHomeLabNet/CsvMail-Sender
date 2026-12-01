@@ -55,7 +55,22 @@ var tests = new (string Name, Action Test)[]
     ("SendFinalSummaryBuilder summarizes selected mails", SendFinalSummaryBuilderTests.SummarizesSelectedMails),
     ("SendDurationEstimator estimates configured waits", SendDurationEstimatorTests.EstimatesConfiguredWaits),
     ("LocalizationService switches English and Japanese", LocalizationServiceTests.SwitchesEnglishAndJapanese),
-    ("LocalizationService localizes send error modes", LocalizationServiceTests.LocalizesSendErrorModes)
+    ("LocalizationService localizes send error modes", LocalizationServiceTests.LocalizesSendErrorModes),
+    ("TemplateRenderer HTML-encodes CSV values in HTML mode", SecurityAndBugFixTests.HtmlEncodesCsvValuesInHtmlMode),
+    ("MailPreviewHtmlRenderer whitelist sanitizer blocks style/tight-attr/nested/UNC", SecurityAndBugFixTests.SanitizesBypassPatternsInHtmlPreview),
+    ("TemplateRenderer blocks traversal, external, and UNC CSV attachments", SecurityAndBugFixTests.BlocksUnsafeCsvAttachmentPaths),
+    ("SettingsTransfer sanitizes UNC paths and rejects duplicate/empty templates", SecurityAndBugFixTests.SettingsTransferSanitizesAndValidatesOnImport),
+    ("CsvExportUtil neutralizes spreadsheet formula prefixes", SecurityAndBugFixTests.NeutralizesFormulaPrefixesOnCsvExport),
+    ("SmtpSettingsEditorAdapter clears encrypted password when auth is off", SecurityAndBugFixTests.ClearsPasswordWhenAuthenticationDisabled),
+    ("SendQueueService completes safely when log writer throws I/O error", SecurityAndBugFixTests.CompletesSafelyOnLoggerFailure),
+    ("TemplateWorkflowController duplicate does not overwrite source draft", SecurityAndBugFixTests.DuplicateDoesNotOverwriteSourceDraft),
+    ("CsvLoader handles mid-field quotes and preserves trailing spaces in quotes", SecurityAndBugFixTests.CsvParserHandlesMidFieldQuotesAndQuotedTrailingSpaces),
+    ("TemplateStore rapid saves do not collide on backup file names", SecurityAndBugFixTests.RapidTemplateSavesCreateDistinctBackups),
+    ("SendQueueService enforces rate limit across intervening invalid rows", SecurityAndBugFixTests.RateLimitsAcrossInterveningInvalidRows),
+    ("EmailValidator and RecipientResolver handle quoted commas and display names", SecurityAndBugFixTests.HandlesQuotedDisplayNamesAndRejectsMultipleTo),
+    ("PreflightCheckService and ReportExporter handle syntax/empty-to/info-only rows", SecurityAndBugFixTests.PreflightHandlesSyntaxEmptyToAndOkReportClass),
+    ("TagDetails, CsvSelection, and MailPreviewFilter fixes work as expected", SecurityAndBugFixTests.VerifiesTagAttachmentRateFileQualityAndLocalizedFilter),
+    ("SmtpMailSender reuses single connection across batch session", SecurityAndBugFixTests.ReusesSingleSmtpConnectionAcrossBatchSession)
 };
 
 var passed = 0;
@@ -1501,5 +1516,606 @@ internal static class SendHistoryStoreTests
     private static string CreateJsonRecord(DateTime timestamp, int rowNumber, string toAddress, string subject)
     {
         return $$"""{"Timestamp":"{{timestamp:O}}","RowNumber":{{rowNumber}},"ToAddress":"{{toAddress}}","CcAddresses":[],"BccAddresses":[],"Subject":"{{subject}}","CampaignInfo":{},"BodyFormat":"Text","Body":"Body","AttachmentPaths":[],"Status":"Success","ErrorMessage":""}""";
+    }
+}
+
+internal static class SecurityAndBugFixTests
+{
+    public static void HtmlEncodesCsvValuesInHtmlMode()
+    {
+        var row = new CsvRowData
+        {
+            RowNumber = 1,
+            Values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Email"] = "to@example.com",
+                ["Company"] = "A & B <Corp>",
+                ["Note"] = "<b>injected</b>"
+            }
+        };
+        var htmlTemplate = new MailTemplate
+        {
+            Subject = "Notice for [[Company]]",
+            Body = "<p>[[Company]] / [[Note]]</p>",
+            BodyFormat = MailBodyFormat.Html
+        };
+        var textTemplate = new MailTemplate
+        {
+            Subject = "Notice for [[Company]]",
+            Body = "[[Company]] / [[Note]]",
+            BodyFormat = MailBodyFormat.Text
+        };
+
+        var htmlMail = new TemplateRenderer().Render(row, htmlTemplate, "Email");
+        var textMail = new TemplateRenderer().Render(row, textTemplate, "Email");
+
+        Assert.Equal("Notice for A & B <Corp>", htmlMail.Subject);
+        Assert.Equal("<p>A &amp; B &lt;Corp&gt; / &lt;b&gt;injected&lt;/b&gt;</p>", htmlMail.Body);
+        Assert.Equal("A & B <Corp> / <b>injected</b>", textMail.Body);
+    }
+
+    public static void SanitizesBypassPatternsInHtmlPreview()
+    {
+        var mail = new GeneratedMail
+        {
+            BodyFormat = MailBodyFormat.Html,
+            Body = """
+<style>@import url("https://example.com/ext.css"); body { background: url("https://example.com/bg.png"); }</style>
+<div id="box"onclick="run()" style="color: green; background-image: url(\\server.example\share\leak.png)">Safe Text</div>
+<img/onload="run()"/src="\\server.example\share\pic.png" alt="Logo">
+<scr<script>bad()</script>ipt>worse()</script>
+<body background="https://example.com/bg.jpg">
+<form action="https://example.com/post"><a href="mailto:help@example.com">Contact</a><a href="\\server.example\share\doc">UNC</a></form>
+</body>
+"""
+        };
+
+        var rendered = new MailPreviewHtmlRenderer().Render(mail);
+
+        Assert.Contains("Safe Text", rendered);
+        Assert.Contains("Contact", rendered);
+        Assert.Contains("mailto:help@example.com", rendered);
+        Assert.Contains("color: green", rendered);
+        Assert.DoesNotContain("<style", rendered, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("<script", rendered, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("<form", rendered, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("onclick", rendered, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("onload", rendered, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("action=", rendered, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("background=", rendered, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("example.com/ext.css", rendered, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("server.example", rendered, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static void BlocksUnsafeCsvAttachmentPaths()
+    {
+        var baseDir = TestFiles.CreateDirectory("unsafe_attach_root");
+        var csvDir = Path.Combine(baseDir, "csv");
+        Directory.CreateDirectory(csvDir);
+        var outsideFile = Path.Combine(baseDir, "secret.txt");
+        var insideFile = Path.Combine(csvDir, "allowed.txt");
+        var commonFile = Path.Combine(baseDir, "common.txt");
+        File.WriteAllText(outsideFile, "secret", Encoding.UTF8);
+        File.WriteAllText(insideFile, "allowed", Encoding.UTF8);
+        File.WriteAllText(commonFile, "common", Encoding.UTF8);
+
+        var csvPath = Path.Combine(csvDir, "list.csv");
+        var traversalRow = new CsvRowData
+        {
+            RowNumber = 1,
+            SourceFilePath = csvPath,
+            Values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Email"] = "to@example.com",
+                ["Attachment"] = "..\\secret.txt"
+            }
+        };
+        var externalAbsRow = new CsvRowData
+        {
+            RowNumber = 2,
+            SourceFilePath = csvPath,
+            Values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Email"] = "to@example.com",
+                ["Attachment"] = outsideFile
+            }
+        };
+        var uncRow = new CsvRowData
+        {
+            RowNumber = 3,
+            SourceFilePath = csvPath,
+            Values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Email"] = "to@example.com",
+                ["Attachment"] = @"\\server.example\share\file.txt"
+            }
+        };
+        var safeRow = new CsvRowData
+        {
+            RowNumber = 4,
+            SourceFilePath = csvPath,
+            Values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Email"] = "to@example.com",
+                ["Attachment"] = "allowed.txt"
+            }
+        };
+
+        var template = new MailTemplate
+        {
+            Subject = "Subj",
+            Body = "Body",
+            AttachmentColumnName = "Attachment",
+            CommonAttachmentPaths = [commonFile]
+        };
+
+        var renderer = new TemplateRenderer();
+        var m1 = renderer.Render(traversalRow, template, "Email");
+        var m2 = renderer.Render(externalAbsRow, template, "Email");
+        var m3 = renderer.Render(uncRow, template, "Email");
+        var m4 = renderer.Render(safeRow, template, "Email");
+
+        Assert.False(m1.IsValid);
+        Assert.True(m1.ValidationErrors.Any(e => e.StartsWith("Blocked unsafe attachment path(s):", StringComparison.Ordinal)));
+        Assert.False(m2.IsValid);
+        Assert.False(m3.IsValid);
+        Assert.True(m4.IsValid, string.Join(" | ", m4.ValidationErrors));
+        Assert.Equal(2, m4.AttachmentPaths.Count);
+    }
+
+    public static void SettingsTransferSanitizesAndValidatesOnImport()
+    {
+        var dir = TestFiles.CreateDirectory("transfer_security");
+        var bundlePath = Path.Combine(dir, "bundle.json");
+        var localAttach = Path.Combine(dir, "doc.pdf");
+        var service = new SettingsTransferService();
+        var settings = new AppSettings
+        {
+            LastCsvPath = @"\\remote.example\share\contacts.csv",
+            CsvLoadProfiles =
+            [
+                new CsvLoadProfile
+                {
+                    Name = "UNC Profile",
+                    CsvPath = @"\\remote.example\share\folder",
+                    WatchFolder = true
+                }
+            ]
+        };
+        var templates = new List<MailTemplate>
+        {
+            new()
+            {
+                Name = "Welcome",
+                Subject = "Hi",
+                Body = "Body",
+                CommonAttachmentPaths = [@"\\remote.example\share\bad.pdf", localAttach]
+            }
+        };
+
+        service.Export(bundlePath, settings, templates);
+        var importedKeep = service.Import(bundlePath, new SmtpSettings(), [], string.Empty, clearCommonAttachments: false);
+        var importedClear = service.Import(bundlePath, new SmtpSettings(), [], string.Empty, clearCommonAttachments: true);
+
+        Assert.Equal(string.Empty, importedKeep.Settings.LastCsvPath);
+        Assert.Equal(string.Empty, importedKeep.Settings.CsvLoadProfiles[0].CsvPath);
+        Assert.False(importedKeep.Settings.CsvLoadProfiles[0].WatchFolder);
+        Assert.SequenceEqual([localAttach], importedKeep.Templates[0].CommonAttachmentPaths);
+        Assert.Equal(0, importedClear.Templates[0].CommonAttachmentPaths.Count);
+
+        var dupPath = Path.Combine(dir, "dup.json");
+        File.WriteAllText(dupPath, """{"Version":1,"Templates":[{"Name":"Dup","Subject":"A","Body":"B"},{"Name":"dup","Subject":"C","Body":"D"}]}""", Encoding.UTF8);
+        Assert.Throws<InvalidOperationException>(() => service.Import(dupPath, new SmtpSettings(), [], string.Empty));
+    }
+
+    public static void NeutralizesFormulaPrefixesOnCsvExport()
+    {
+        Assert.Equal("\"'=SUM(1,2)\"", CsvMailSender.Utils.CsvExportUtil.EscapeCell("=SUM(1,2)"));
+        Assert.Equal("\"'+cmd\"", CsvMailSender.Utils.CsvExportUtil.EscapeCell("+cmd"));
+        Assert.Equal("\"'-1+2\"", CsvMailSender.Utils.CsvExportUtil.EscapeCell("-1+2"));
+        Assert.Equal("\"'@user\"", CsvMailSender.Utils.CsvExportUtil.EscapeCell("@user"));
+        Assert.Equal("\"Normal \"\"text\"\"\"", CsvMailSender.Utils.CsvExportUtil.EscapeCell("Normal \"text\""));
+    }
+
+    public static void ClearsPasswordWhenAuthenticationDisabled()
+    {
+        using var txtHost = new CsvMailSender.Controls.FixedHeightComboBox();
+        using var hostBox = new TextBox { Text = "smtp.example.com" };
+        using var portNum = new CsvMailSender.Controls.FixedHeightNumericUpDown { Minimum = 1, Maximum = 65535, Value = 25 };
+        using var encCombo = new CsvMailSender.Controls.FixedHeightComboBox();
+        using var chkCert = new CheckBox();
+        using var chkAuth = new CheckBox { Checked = false };
+        using var txtUser = new TextBox { Text = "user" };
+        using var txtPass = new TextBox { Text = "secret-password" };
+        using var txtFrom = new TextBox { Text = "from@example.com" };
+        using var txtFromName = new TextBox { Text = "Sender" };
+        using var txtTestTo = new TextBox();
+        using var lblNotice = new Label();
+
+        var adapter = new SmtpSettingsEditorAdapter(
+            hostBox, portNum, encCombo, chkCert, chkAuth, txtUser, txtPass, txtFrom, txtFromName, txtTestTo, lblNotice);
+
+        var built = adapter.BuildSettings();
+        Assert.False(built.UseAuthentication);
+        Assert.Equal(string.Empty, built.PasswordEncrypted);
+    }
+
+    public static void CompletesSafelyOnLoggerFailure()
+    {
+        using var service = new SendQueueService(new ThrowingLogWriterSmtpStub(), new ThrowingSendLogWriter());
+        var completedTcs = new TaskCompletionSource<SendCompletedEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+        service.Completed += (_, args) => completedTcs.TrySetResult(args);
+
+        var task = service.StartAsync(
+            [new GeneratedMail { RowNumber = 1, ToAddress = "a@example.com", Subject = "S", Body = "B", IsValid = true }],
+            new SmtpSettings(),
+            new SendCampaignInfo(),
+            intervalSeconds: 0,
+            new SendRateOptions(),
+            SendErrorMode.Stop,
+            CancellationToken.None);
+
+        task.GetAwaiter().GetResult();
+        var result = completedTcs.Task.GetAwaiter().GetResult();
+        Assert.True(result.WasStopped);
+        Assert.Contains("Disk full", result.FatalErrorMessage);
+    }
+
+    public static void DuplicateDoesNotOverwriteSourceDraft()
+    {
+        var dir = TestFiles.CreateDirectory("dup_draft_test");
+        var store = new TemplateStore(Path.Combine(dir, "t"), Path.Combine(dir, "b"));
+        var settingsStore = new SettingsStore(dir);
+        var draftService = new TemplateDraftService();
+        var settings = new AppSettings();
+        var original = new MailTemplate
+        {
+            Name = "Original",
+            Subject = "Orig Subject",
+            Body = "Orig Body",
+            BodyFormat = MailBodyFormat.Html,
+            RequiredTags = ["Name"]
+        };
+        store.Save(original);
+
+        using var owner = new Form();
+        var bindingContext = new BindingContext();
+        using var cmbTemplate = new CsvMailSender.Controls.FixedHeightComboBox { BindingContext = bindingContext };
+        using var txtName = new TextBox();
+        using var txtSubj = new TextBox();
+        using var txtCc = new TextBox();
+        using var txtBcc = new TextBox();
+        using var txtReq = new TextBox();
+        using var txtBody = new TextBox();
+        using var cmbFmt = new CsvMailSender.Controls.FixedHeightComboBox { BindingContext = bindingContext };
+        cmbFmt.DataSource = Enum.GetValues<MailBodyFormat>();
+        using var cmbCc = new CsvMailSender.Controls.FixedHeightComboBox { BindingContext = bindingContext };
+        using var cmbBcc = new CsvMailSender.Controls.FixedHeightComboBox { BindingContext = bindingContext };
+        using var cmbAtt = new CsvMailSender.Controls.FixedHeightComboBox { BindingContext = bindingContext };
+        using var lstCommon = new ListBox();
+
+        var editor = new TemplateEditorAdapter(txtName, txtSubj, txtCc, txtBcc, txtReq, txtBody, cmbFmt, cmbCc, cmbBcc, cmbAtt, lstCommon);
+        var isDirty = false;
+        TemplateWorkflowController? workflow = null;
+        workflow = new TemplateWorkflowController(
+            owner,
+            store,
+            draftService,
+            settingsStore,
+            () => settings,
+            cmbTemplate,
+            editor,
+            () => [],
+            editor.BuildTemplate,
+            () => txtName.Text,
+            key => draftService.ClearDraft(settings, key),
+            () => settingsStore.Save(settings),
+            () => { if (!workflow!.IsLoadingTemplate) isDirty = true; },
+            () => isDirty = false);
+
+        cmbTemplate.SelectedIndexChanged += (_, _) =>
+        {
+            if (isDirty && !workflow.IsLoadingTemplate)
+            {
+                draftService.SaveDraft(settings, workflow.ActiveDraftSlotKey, editor.BuildDraft(), txtName.Text, txtSubj.Text, txtBody.Text);
+                isDirty = false;
+            }
+
+            workflow.LoadSelectedTemplateIntoEditor();
+        };
+
+        workflow.RefreshTemplates();
+        workflow.LoadSelectedTemplateIntoEditor();
+        Assert.Equal("ORIGINAL", workflow.ActiveDraftSlotKey);
+
+        var dup = new MailTemplate
+        {
+            Name = "Original - Copy",
+            Subject = "Orig Subject",
+            Body = "Orig Body",
+            BodyFormat = MailBodyFormat.Html,
+            RequiredTags = ["Name"]
+        };
+        workflow.LoadDuplicatedTemplateIntoEditor(dup);
+
+        Assert.Equal(TemplateDraftService.NewTemplateDraftSlotKey, workflow.ActiveDraftSlotKey);
+        Assert.True(draftService.GetDraft(settings, "ORIGINAL") is null);
+        Assert.Equal("Original - Copy", txtName.Text);
+        Assert.Equal("Name", txtReq.Text);
+    }
+
+    public static void CsvParserHandlesMidFieldQuotesAndQuotedTrailingSpaces()
+    {
+        var path = TestFiles.WriteUtf8(
+            "mid_quotes_and_spaces.csv",
+            "Item,Code,Email\r\n15\" Monitor,\"ABC \",u1@example.com\r\n27\" Display,\"DEF  \",u2@example.com\r\n");
+
+        var dataSet = new CsvLoader().Load(path, CsvDelimiterMode.Comma);
+
+        Assert.Equal(2, dataSet.Rows.Count);
+        Assert.Equal("15\" Monitor", dataSet.Rows[0].Values["Item"]);
+        Assert.Equal("ABC ", dataSet.Rows[0].Values["Code"]);
+        Assert.Equal("27\" Display", dataSet.Rows[1].Values["Item"]);
+        Assert.Equal("DEF  ", dataSet.Rows[1].Values["Code"]);
+    }
+
+    public static void RapidTemplateSavesCreateDistinctBackups()
+    {
+        var templatesDir = TestFiles.CreateDirectory("rapid_templates");
+        var backupsDir = TestFiles.CreateDirectory("rapid_backups");
+        var store = new TemplateStore(templatesDir, backupsDir);
+
+        for (var i = 1; i <= 5; i++)
+        {
+            store.Save(new MailTemplate { Name = "Rapid", Subject = $"V{i}", Body = "Body" });
+        }
+
+        var backups = store.LoadBackups("Rapid");
+        Assert.Equal(4, backups.Count);
+    }
+
+    public static void RateLimitsAcrossInterveningInvalidRows()
+    {
+        using var service = new SendQueueService(new ThrowingLogWriterSmtpStub(), new NoOpSendLogWriter());
+        var countdowns = new List<int>();
+        service.ProgressChanged += (_, args) =>
+        {
+            if (args.CountdownSeconds > 0)
+            {
+                countdowns.Add(args.CountdownSeconds);
+            }
+        };
+
+        var mails = new[]
+        {
+            new GeneratedMail { RowNumber = 1, ToAddress = "a@example.com", Subject = "S", Body = "B", IsValid = true },
+            new GeneratedMail { RowNumber = 2, ToAddress = "", Subject = "S", Body = "B", IsValid = false, ErrorMessage = "Invalid" },
+            new GeneratedMail { RowNumber = 3, ToAddress = "b@example.com", Subject = "S", Body = "B", IsValid = true }
+        };
+
+        service.StartAsync(
+            mails,
+            new SmtpSettings(),
+            new SendCampaignInfo(),
+            intervalSeconds: 0,
+            new SendRateOptions { SameDomainWaitSeconds = 1 },
+            SendErrorMode.SkipAndContinue,
+            CancellationToken.None).GetAwaiter().GetResult();
+
+        Assert.True(countdowns.Count >= 1);
+    }
+
+    public static void HandlesQuotedDisplayNamesAndRejectsMultipleTo()
+    {
+        Assert.True(CsvMailSender.Utils.EmailValidator.IsValid("\"Yamada, Taro\" <taro@example.com>"));
+        Assert.False(CsvMailSender.Utils.EmailValidator.IsValid("a@example.com, b@example.com"));
+
+        var row = new CsvRowData
+        {
+            RowNumber = 1,
+            Values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Email"] = "to@example.com",
+                ["Cc"] = "\"Yamada, Taro\" <taro@example.com>; second@example.com"
+            }
+        };
+        var template = new MailTemplate
+        {
+            Subject = "Subj",
+            Body = "Body",
+            CcColumnName = "Cc"
+        };
+
+        var mail = new TemplateRenderer().Render(row, template, "Email");
+        Assert.True(mail.IsValid, string.Join(" | ", mail.ValidationErrors));
+        Assert.Equal(2, mail.CcAddresses.Count);
+    }
+
+    public static void PreflightHandlesSyntaxEmptyToAndOkReportClass()
+    {
+        var dir = TestFiles.CreateDirectory("preflight_fixes");
+        var htmlReportPath = Path.Combine(dir, "report.html");
+        var emptyToMail = new GeneratedMail
+        {
+            RowNumber = 1,
+            ToAddress = "",
+            Subject = "Subj",
+            Body = "Body",
+            IsValid = false,
+            ValidationErrors = ["Invalid email address.", "Template syntax error: [[if:A]] is missing matching [[endif]]."]
+        };
+        var cleanAttachmentlessMail = new GeneratedMail
+        {
+            RowNumber = 2,
+            ToAddress = "ok@example.com",
+            Subject = "Unique Subj",
+            Body = "Unique Body",
+            IsValid = true
+        };
+
+        var preflight = new PreflightCheckService(new SendHistoryStore(dir)).Analyze([emptyToMail, cleanAttachmentlessMail]);
+        var row1Categories = preflight.Issues.Where(i => i.RowLabel == "Row 1").Select(i => i.Category).ToArray();
+
+        Assert.Contains("Empty To", row1Categories);
+        Assert.False(row1Categories.Contains("Invalid Email"));
+        Assert.Contains("Template Syntax Error", row1Categories);
+
+        new PreflightReportExporter().ExportHtml(htmlReportPath, [emptyToMail, cleanAttachmentlessMail], preflight);
+        var html = File.ReadAllText(htmlReportPath, Encoding.UTF8);
+        Assert.Contains("<tr class=\"ok-row\">", html);
+    }
+
+    public static void VerifiesTagAttachmentRateFileQualityAndLocalizedFilter()
+    {
+        var folder = TestFiles.CreateDirectory("tag_and_selection");
+        var csvPath = Path.Combine(folder, "a.csv");
+        var attachPath = Path.Combine(folder, "doc.txt");
+        File.WriteAllText(attachPath, "ok", Encoding.UTF8);
+        File.WriteAllText(csvPath, "Email,Attachment\r\na@example.com,doc.txt\r\n", Encoding.UTF8);
+
+        var loaded = new CsvLoader().LoadFolder(folder, CsvDelimiterMode.Auto);
+        var selected = new CsvSelectionService().ApplySourceFileSelection(
+            loaded,
+            new HashSet<string>([csvPath], StringComparer.OrdinalIgnoreCase));
+
+        Assert.Equal(1, selected.FileQuality.Count);
+
+        var details = new TagDetailsBuilder(new TemplateRenderer()).Build(
+            selected,
+            "",
+            new TagUsageSource("S", "B", "", "", "", "", "Attachment"));
+        var attDetail = details.First(d => d.Header == "Attachment");
+        Assert.Equal("100%", attDetail.AttachmentExistsRate);
+
+        var invalidMail = new GeneratedMail
+        {
+            RowNumber = 1,
+            ToAddress = "bad",
+            IsValid = false,
+            ValidationErrors = ["Invalid email address."]
+        };
+        LocalizationService.SetLanguage("ja");
+        try
+        {
+            var filterService = new MailPreviewFilterService();
+            var statusField = new MailPreviewFilterField(MailPreviewFilterKeys.Status, "Status");
+            Assert.True(filterService.Matches(invalidMail, statusField, "Contains", "メールアドレスが不正"));
+        }
+        finally
+        {
+            LocalizationService.SetLanguage("en");
+        }
+    }
+
+    public static void ReusesSingleSmtpConnectionAcrossBatchSession()
+    {
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        var acceptedConnections = 0;
+        var receivedMessages = 0;
+
+        var serverTask = Task.Run(async () =>
+        {
+            using var client = await listener.AcceptTcpClientAsync();
+            Interlocked.Increment(ref acceptedConnections);
+            using var stream = client.GetStream();
+            using var reader = new StreamReader(stream, Encoding.ASCII);
+            using var writer = new StreamWriter(stream, Encoding.ASCII) { AutoFlush = true, NewLine = "\r\n" };
+
+            await writer.WriteLineAsync("220 localhost ESMTP");
+            var inData = false;
+            while (await reader.ReadLineAsync() is { } line)
+            {
+                if (inData)
+                {
+                    if (line == ".")
+                    {
+                        inData = false;
+                        Interlocked.Increment(ref receivedMessages);
+                        await writer.WriteLineAsync("250 2.0.0 Queued");
+                    }
+
+                    continue;
+                }
+
+                if (line.StartsWith("EHLO", StringComparison.OrdinalIgnoreCase) ||
+                    line.StartsWith("HELO", StringComparison.OrdinalIgnoreCase))
+                {
+                    await writer.WriteLineAsync("250 localhost");
+                }
+                else if (line.StartsWith("MAIL FROM:", StringComparison.OrdinalIgnoreCase) ||
+                         line.StartsWith("RCPT TO:", StringComparison.OrdinalIgnoreCase) ||
+                         line.StartsWith("RSET", StringComparison.OrdinalIgnoreCase))
+                {
+                    await writer.WriteLineAsync("250 OK");
+                }
+                else if (line.StartsWith("DATA", StringComparison.OrdinalIgnoreCase))
+                {
+                    inData = true;
+                    await writer.WriteLineAsync("354 End data with <CR><LF>.<CR><LF>");
+                }
+                else if (line.StartsWith("QUIT", StringComparison.OrdinalIgnoreCase))
+                {
+                    await writer.WriteLineAsync("221 Bye");
+                    break;
+                }
+                else
+                {
+                    await writer.WriteLineAsync("250 OK");
+                }
+            }
+        });
+
+        var sender = new SmtpMailSender();
+        var settings = new SmtpSettings
+        {
+            Host = "127.0.0.1",
+            Port = port,
+            EncryptionMode = SmtpEncryptionMode.None,
+            UseAuthentication = false,
+            FromAddress = "Old Name <from@example.com>",
+            FromName = "Overridden Sender"
+        };
+
+        Task.Run(async () =>
+        {
+            await using var _ = sender.BeginBatchSession();
+            for (var i = 1; i <= 3; i++)
+            {
+                await sender.SendAsync(
+                    settings,
+                    new GeneratedMail
+                    {
+                        RowNumber = i,
+                        ToAddress = $"u{i}@example.com",
+                        Subject = $"Test {i}",
+                        Body = "Hello",
+                        IsValid = true
+                    },
+                    CancellationToken.None);
+            }
+        }).GetAwaiter().GetResult();
+
+        serverTask.Wait(TimeSpan.FromSeconds(5));
+        Assert.Equal(1, acceptedConnections);
+        Assert.Equal(3, receivedMessages);
+    }
+
+    private sealed class ThrowingSendLogWriter : SendLogWriter
+    {
+        public override string CreateLogFilePath() => throw new IOException("Disk full");
+    }
+
+    private sealed class NoOpSendLogWriter : SendLogWriter
+    {
+        public override string CreateLogFilePath() => "noop.jsonl";
+        public override void WriteHeader(string filePath) { }
+        public override void Append(string filePath, SendLogEntry entry, GeneratedMail mail) { }
+    }
+
+    private sealed class ThrowingLogWriterSmtpStub : SmtpMailSender
+    {
+        public override Task SendAsync(SmtpSettings settings, GeneratedMail mail, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }

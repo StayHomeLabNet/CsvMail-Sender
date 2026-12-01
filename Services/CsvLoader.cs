@@ -13,17 +13,20 @@ public sealed class CsvLoader
         var bytes = File.ReadAllBytes(filePath);
         var encoding = CsvEncodingDetector.Detect(bytes);
         var text = encoding.GetString(bytes).TrimStart('\uFEFF');
-        var records = CsvParser.ReadRecords(text)
-            .Where(record => !string.IsNullOrWhiteSpace(record.Text))
-            .ToArray();
-
-        if (records.Length == 0)
+        var firstHeaderLine = CsvParser.PeekFirstNonEmptyRecordText(text);
+        if (string.IsNullOrWhiteSpace(firstHeaderLine))
         {
             throw new InvalidOperationException("CSV file is empty.");
         }
 
-        var delimiter = CsvParser.ResolveEffectiveDelimiter(records[0].Text, delimiterMode);
-        var headers = CsvParser.ParseRecord(records[0].Text, delimiter, records[0].StartLine);
+        var delimiter = CsvParser.ResolveEffectiveDelimiter(firstHeaderLine, delimiterMode);
+        var records = CsvParser.ParseRecords(text, delimiter);
+        if (records.Count == 0)
+        {
+            throw new InvalidOperationException("CSV file is empty.");
+        }
+
+        var headers = records[0].Cells;
         if (headers.Length == 0)
         {
             throw new InvalidOperationException("Failed to read the CSV header.");
@@ -47,9 +50,9 @@ public sealed class CsvLoader
 
         var rows = new List<CsvRowData>();
         var rowFormatIssueCount = 0;
-        for (var index = 1; index < records.Length; index++)
+        for (var index = 1; index < records.Count; index++)
         {
-            var cells = CsvParser.ParseRecord(records[index].Text, delimiter, records[index].StartLine);
+            var cells = records[index].Cells;
             if (cells.Length != headers.Length)
             {
                 rowFormatIssueCount++;

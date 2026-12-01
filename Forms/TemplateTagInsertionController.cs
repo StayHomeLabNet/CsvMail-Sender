@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace CsvMailSender.Forms;
 
-internal sealed class TemplateTagInsertionController
+internal sealed class TemplateTagInsertionController : IDisposable
 {
     private const int EmGetFirstVisibleLine = 0x00CE;
     private const int EmLineScroll = 0x00B6;
@@ -14,6 +14,7 @@ internal sealed class TemplateTagInsertionController
 
     private TagInsertTarget _activeTarget = TagInsertTarget.Body;
     private bool _isApplyingAutoComplete;
+    private bool _disposed;
     private int _subjectSelectionStart;
     private int _subjectSelectionLength;
     private int _bodySelectionStart;
@@ -30,6 +31,18 @@ internal sealed class TemplateTagInsertionController
     {
         Subject,
         Body
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        ClearAutoCompleteItems();
+        _autoCompleteMenu.Dispose();
     }
 
     public void SetBodyEditingState(bool isEditing)
@@ -59,7 +72,7 @@ internal sealed class TemplateTagInsertionController
 
     public void UpdateAutoComplete(TextBox textBox, Keys keyCode)
     {
-        if (_isApplyingAutoComplete)
+        if (_isApplyingAutoComplete || _disposed)
         {
             return;
         }
@@ -111,7 +124,7 @@ internal sealed class TemplateTagInsertionController
             return;
         }
 
-        _autoCompleteMenu.Items.Clear();
+        ClearAutoCompleteItems();
         foreach (var header in matches)
         {
             var item = new ToolStripMenuItem($"[[{header}]]");
@@ -126,7 +139,7 @@ internal sealed class TemplateTagInsertionController
 
     public void HideAutoCompleteIfNeeded()
     {
-        if (!_autoCompleteMenu.ContainsFocus)
+        if (!_disposed && !_autoCompleteMenu.ContainsFocus)
         {
             _autoCompleteMenu.Close();
         }
@@ -141,6 +154,16 @@ internal sealed class TemplateTagInsertionController
         }
 
         InsertIntoBody(tag);
+    }
+
+    private void ClearAutoCompleteItems()
+    {
+        var existingItems = _autoCompleteMenu.Items.Cast<ToolStripItem>().ToArray();
+        _autoCompleteMenu.Items.Clear();
+        foreach (var item in existingItems)
+        {
+            item.Dispose();
+        }
     }
 
     private void ApplyAutoComplete(TextBox textBox, int startIndex, int selectionStart, string header)

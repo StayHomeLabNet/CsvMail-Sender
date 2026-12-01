@@ -2,7 +2,7 @@
 
 CsvMail Sender is a Windows desktop app for sending personalized emails from CSV data. It reads recipient rows from one CSV file or a folder of CSV files, replaces template tags with row values, previews generated mail, checks for problems, and sends selected rows through SMTP.
 
-Current version: `v1.0.3`
+Current version: `v1.0.4`
 
 ## Screenshots
 
@@ -77,7 +77,7 @@ Fields:
 
 Use `Test Send` after editing SMTP settings.
 
-Turn `Use Authentication` on for ordinary SMTP accounts that require a user name and password. Turn it off for trusted internal SMTP relays or other servers that do not require authentication. When authentication is off, `User` and `Password` are not required for sending.
+Turn `Use Authentication` on for ordinary SMTP accounts that require a user name and password. Turn it off for trusted internal SMTP relays or other servers that do not require authentication. When authentication is off, `User` and `Password` are not required for sending, and saving with authentication off clears any stored encrypted password for that profile.
 
 SMTP passwords are stored locally and are not included when exporting settings.
 
@@ -280,9 +280,11 @@ Attachment options:
 - `Common Attachments`: same files for all emails
 - `Attachment Column`: per-row attachment paths from CSV
 
-Multiple CC/BCC addresses can be separated by comma, semicolon, or new lines.
+Multiple CC/BCC addresses can be separated by comma, semicolon, or new lines. Quoted display names containing commas (such as `"Yamada, Taro" <taro@example.com>`) are also supported.
 
-Attachment paths in the CSV can be absolute paths or relative paths. Relative paths are resolved from the folder that contains the source CSV file. When loading a folder of CSV files, each row uses its own source CSV folder.
+When `Body Format` is set to `HTML`, CSV tag values inserted into the body are automatically HTML-encoded so recipient data containing `<`, `>`, `&`, or quotes does not break the layout or inject HTML.
+
+For security, attachment paths in the CSV `Attachment Column` must resolve inside the folder that contains the source CSV file. Parent traversal (`..`), paths outside the CSV folder, and UNC network paths (`\\server\share\...`) are blocked and reported as validation/preflight errors. When loading a folder of CSV files, each row uses its own source CSV folder. Files added to `Common Attachments` in the template editor can reference any local path you select.
 
 If an attachment file does not exist, Mail Preview and Preflight Check report it. The app also checks attachments again immediately before sending in case a file was moved or deleted after preview.
 
@@ -332,7 +334,7 @@ The lower preview area shows:
 
 Use the draggable separators to adjust the height of the filter area, row list, and mail preview area.
 
-HTML preview blocks scripts, event handlers, dangerous URLs, and external URL resources. It is intended as a safer preview, not a full browser-grade HTML sanitizer.
+HTML preview sanitizes markup with a whitelist parser/serializer, drops active elements such as `<script>` and `<style>`, strips dangerous URLs/CSS, and blocks non-blank navigation in the preview control. Status filtering works against both English and localized validation messages.
 
 ## 11. Test Selected Row
 
@@ -361,11 +363,13 @@ Click `Preflight Check` before sending.
 
 Checks include:
 
-- Invalid To address
+- Empty or invalid To address
 - Empty subject
 - Empty body
+- Template syntax errors (`[[if:...]]`, `[[else]]`, `[[endif]]`, unclosed `[[`)
 - Empty required tags
 - Unknown CSV tags
+- Unsafe CSV attachment paths (outside CSV folder or UNC paths)
 - Missing attachment files
 - Invalid CC/BCC
 - Duplicate mail content
@@ -375,7 +379,7 @@ Checks include:
 
 Use horizontal scrolling when the issue table has many columns.
 
-You can export dry-run reports as CSV or HTML.
+You can export dry-run reports as CSV (with spreadsheet formula neutralization) or HTML.
 
 ## 14. Final Send Summary
 
@@ -418,6 +422,8 @@ During sending, the progress window shows current progress, result rows, estimat
 Stop releases paused or countdown-waiting sends. In v1.0.2 and later, Stop also cancels the active SMTP operation through the send cancellation token and then completes the progress workflow cleanly.
 
 If Stop is pressed while a message is already being sent, the app marks the interrupted send as failed with `Sending stopped.` and stops the queue. Whether the remote SMTP server accepts or discards an already in-flight message can depend on the server.
+
+During a batch send, CsvMail Sender reuses a single SMTP connection across rows (reconnecting automatically if the server disconnects) to reduce connection overhead and rate-limit friction. Retrying failed rows updates the parent progress grid immediately so succeeded rows are not resent twice.
 
 ### 15.4 Send Error Mode
 
@@ -489,7 +495,7 @@ File > Import Settings...
 File > Open Settings File Location
 ```
 
-Export/import includes app settings, CSV load profiles, template drafts, and templates. SMTP passwords and SMTP profiles are not exported. When importing settings, the current SMTP settings and profiles are preserved.
+Export/import includes app settings, CSV load profiles, template drafts, and templates. SMTP passwords and SMTP profiles are not exported. When importing settings, the current SMTP settings and profiles are preserved, UNC paths are stripped, you can choose to clear imported common attachment paths for safety, and existing templates are only cleaned up after all imported templates have been validated and saved.
 
 `Open Settings File Location` opens the app data folder:
 

@@ -261,6 +261,7 @@ public sealed class SendHistoryForm : Form
 
         using var sendForm = new SendProgressForm(mails, _smtpSettings, BuildResendCampaignInfo(), _intervalSeconds, _rateOptions, _errorMode, _logOptions);
         sendForm.ShowDialog(this);
+        ReloadHistory();
     }
 
     private void OpenSelectedLog()

@@ -29,21 +29,19 @@ public sealed class TagDetailsBuilder
         string header,
         IReadOnlyDictionary<string, List<string>> usageMap)
     {
-        var sampleValue = csvData.Rows
-            .Select(row => row.Values.TryGetValue(header, out var value) ? value : string.Empty)
-            .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))
-            ?? string.Empty;
-        var nonEmptyValues = csvData.Rows
-            .Select(row => row.Values.TryGetValue(header, out var value) ? value : string.Empty)
-            .Where(value => !string.IsNullOrWhiteSpace(value))
+        var nonEmptyEntries = csvData.Rows
+            .Select(row => (Row: row, Value: row.Values.TryGetValue(header, out var value) ? value : string.Empty))
+            .Where(entry => !string.IsNullOrWhiteSpace(entry.Value))
             .ToArray();
+        var sampleValue = nonEmptyEntries.FirstOrDefault().Value ?? string.Empty;
+        var nonEmptyValues = nonEmptyEntries.Select(entry => entry.Value).ToArray();
         var emptyCount = csvData.Rows.Count - nonEmptyValues.Length;
         var emptyRate = csvData.Rows.Count == 0
             ? "0%"
             : $"{Math.Round((double)emptyCount / csvData.Rows.Count * 100, 1):0.#}%";
         var emailRate = BuildEmailRate(nonEmptyValues);
         var duplicateCount = BuildDuplicateCount(nonEmptyValues);
-        var attachmentExistsRate = BuildAttachmentExistsRate(nonEmptyValues);
+        var attachmentExistsRate = BuildAttachmentExistsRate(nonEmptyEntries);
         var usedIn = usageMap.TryGetValue(header, out var locations) && locations.Count > 0
             ? string.Join(", ", locations)
             : "Unused";
@@ -108,7 +106,7 @@ public sealed class TagDetailsBuilder
             return "N/A";
         }
 
-        var validCount = nonEmptyValues.Count(value => IsValidAddressList(value));
+        var validCount = nonEmptyValues.Count(IsValidAddressList);
         return $"{Math.Round((double)validCount / nonEmptyValues.Count * 100, 1):0.#}%";
     }
 
@@ -129,41 +127,35 @@ public sealed class TagDetailsBuilder
         return duplicateRows.ToString();
     }
 
-    private static string BuildAttachmentExistsRate(IReadOnlyList<string> nonEmptyValues)
+    private static string BuildAttachmentExistsRate(IReadOnlyList<(CsvRowData Row, string Value)> nonEmptyEntries)
     {
-        if (nonEmptyValues.Count == 0)
+        if (nonEmptyEntries.Count == 0)
         {
             return "N/A";
         }
 
-        var attachmentRows = nonEmptyValues
-            .Select(SplitAttachmentPaths)
-            .Where(paths => paths.Count > 0)
+        var attachmentRows = nonEmptyEntries
+            .Select(entry => (
+                entry.Row.SourceFilePath,
+                Paths: TemplateAttachmentResolver.SplitAttachmentPaths(entry.Value).ToList()))
+            .Where(item => item.Paths.Count > 0)
             .ToList();
         if (attachmentRows.Count == 0)
         {
             return "N/A";
         }
 
-        var validRows = attachmentRows.Count(paths => paths.All(File.Exists));
+        var validRows = attachmentRows.Count(item =>
+            item.Paths.All(rawPath =>
+                TemplateAttachmentResolver.TryResolveSafeCsvAttachmentPath(item.SourceFilePath, rawPath, out var resolvedPath) &&
+                File.Exists(resolvedPath)));
         return $"{Math.Round((double)validRows / attachmentRows.Count * 100, 1):0.#}%";
     }
 
     private static bool IsValidAddressList(string rawValue)
     {
-        var addresses = rawValue
-            .Split([',', ';', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(address => !string.IsNullOrWhiteSpace(address))
-            .ToArray();
+        var addresses = EmailValidator.SplitAddresses(rawValue).ToArray();
         return addresses.Length > 0 && addresses.All(EmailValidator.IsValid);
-    }
-
-    private static List<string> SplitAttachmentPaths(string rawValue)
-    {
-        return rawValue
-            .Split([';', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(path => !string.IsNullOrWhiteSpace(path))
-            .ToList();
     }
 }
 

@@ -12,13 +12,14 @@ public sealed class TemplateRenderer
     public GeneratedMail Render(CsvRowData row, MailTemplate template, string emailColumnName)
     {
         var subject = _textRenderer.Render(template.Subject, row);
-        var body = _textRenderer.Render(template.Body, row);
+        var body = _textRenderer.Render(template.Body, row, encodeHtmlValues: template.BodyFormat == MailBodyFormat.Html);
         var fixedCcAddresses = _textRenderer.Render(template.CcAddresses, row);
         var fixedBccAddresses = _textRenderer.Render(template.BccAddresses, row);
         var toAddress = _recipientResolver.ResolveToAddress(row, emailColumnName);
         var ccAddresses = _recipientResolver.ResolveCcAddresses(fixedCcAddresses.Text, template, row);
         var bccAddresses = _recipientResolver.ResolveBccAddresses(fixedBccAddresses.Text, template, row);
-        var attachmentPaths = _attachmentResolver.ResolveAttachmentPaths(row, template);
+        var resolvedAttachments = _attachmentResolver.ResolveAttachments(row, template);
+        var attachmentPaths = resolvedAttachments.AttachmentPaths;
         var requiredTags = (template.RequiredTags ?? [])
             .Where(tag => !string.IsNullOrWhiteSpace(tag))
             .Select(tag => tag.Trim())
@@ -36,6 +37,7 @@ public sealed class TemplateRenderer
             subject.Text,
             body.Text,
             attachmentPaths,
+            resolvedAttachments.UnsafeAttachmentPaths,
             subject.MissingTags.Concat(fixedCcAddresses.MissingTags).Concat(fixedBccAddresses.MissingTags).Concat(body.MissingTags).ToArray(),
             emptyRequiredTags,
             subject.SyntaxErrors.Concat(fixedCcAddresses.SyntaxErrors).Concat(fixedBccAddresses.SyntaxErrors).Concat(body.SyntaxErrors).ToArray()));

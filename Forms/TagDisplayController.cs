@@ -38,7 +38,7 @@ internal sealed class TagDisplayController
     public void UpdateAvailableTags(bool includeDetails = true)
     {
         _availableTagsPanel.SuspendLayout();
-        _availableTagsPanel.Controls.Clear();
+        ClearAvailableTagControls();
         _tagDetailsGrid.Rows.Clear();
 
         var filter = _tagSearchTextBox.Text.Trim();
@@ -100,6 +100,17 @@ internal sealed class TagDisplayController
 
         _tagDetailsGrid.Visible = true;
         _availableTagsPanel.ResumeLayout();
+    }
+
+    private void ClearAvailableTagControls()
+    {
+        var existingControls = _availableTagsPanel.Controls.Cast<Control>().ToArray();
+        _availableTagsPanel.Controls.Clear();
+        foreach (var control in existingControls)
+        {
+            _tagToolTip.SetToolTip(control, null);
+            control.Dispose();
+        }
     }
 
     private Button CreateTagButton(string header)

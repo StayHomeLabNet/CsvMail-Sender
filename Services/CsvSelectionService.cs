@@ -21,6 +21,10 @@ public sealed class CsvSelectionService
             })
             .ToList();
 
+        var filteredFileQuality = (loadedCsv.FileQuality ?? [])
+            .Where(quality => selectedFiles.Contains(quality.FilePath))
+            .ToList();
+
         return new CsvDataSet
         {
             FilePath = loadedCsv.FilePath,
@@ -29,7 +33,8 @@ public sealed class CsvSelectionService
             Delimiter = loadedCsv.Delimiter,
             EncodingName = loadedCsv.EncodingName,
             Headers = loadedCsv.Headers,
-            Rows = rows
+            Rows = rows,
+            FileQuality = filteredFileQuality
         };
     }
 

@@ -1,5 +1,59 @@
 # Release Notes
 
+## CsvMail Sender v1.0.4
+
+CsvMail Sender v1.0.4 is a security, reliability, and performance release focused on HTML injection/preview hardening, safer attachment and settings-import boundaries, CSV parser accuracy, batch SMTP connection reuse, and UI/workflow bug fixes.
+
+### Security Improvements
+
+- **HTML Tag Value Encoding**: Automatically HTML-encodes CSV tag values when rendering templates in `HTML` body format, preventing HTML injection and layout breakage from characters such as `<`, `>`, `&`, and quotes.
+- **Whitelist HTML Preview Sanitizer & Navigation Lock**: Replaced the regex-based HTML preview sanitizer with a character-level parser/serializer using element, attribute, and CSS property allowlists, dropping active/style blocks (`<script>`, `<style>`, `<iframe>`, `<svg>`, etc.) and blocking non-blank navigation in the preview control.
+- **CSV Attachment Path Sandboxing**: Restricted CSV `Attachment Column` paths to resolve within the source CSV file's directory, blocking `..` parent traversal, external absolute paths, and UNC network paths (`\\server\share\...`).
+- **Safer Settings Import**: Stripped UNC paths from imported settings/profiles/templates, added a confirmation prompt to clear imported `Common Attachments` paths, removed automatic CSV loading immediately after import, and validated/saved all imported templates before removing old ones.
+- **CSV Export Formula Neutralization**: Prefixed leading `=`, `+`, `-`, `@`, tab, and newline characters with `'` when exporting dry-run CSV reports and send results CSV files.
+- **SMTP Password Cleanup**: Turning `Use Authentication` off and saving now clears any stored encrypted password for that profile.
+
+### Bug Fixes and Reliability Improvements
+
+- **Send Progress Modal Safety**: Protected `SendQueueService` session startup and log writes so unexpected I/O errors always complete the workflow cleanly and never leave the modal `Send Progress` dialog unclosable.
+- **Template Duplicate Fix**: Fixed `Duplicate` so duplicating a template saves any pending edits first, switches to the new-template draft slot without overwriting the source template's draft, and copies all template fields (body format, CC/BCC, columns, common attachments, required tags).
+- **Unified CSV State-Machine Parser**: Unified record and cell parsing so literal quotes inside unquoted fields (e.g. `15" Monitor`) no longer corrupt row boundaries, while preserving intentional trailing spaces and newlines inside quoted fields.
+- **Collision-Safe Template Backups**: Added sequential suffixes when multiple template saves occur within the same millisecond.
+- **Strict Rate Limiting Across Invalid Rows**: Enforced send interval, per-minute limit, and same-domain wait accurately even when invalid rows appear between valid rows.
+- **Unified MimeKit Address Parsing**: Unified validation, splitting, and message construction on `MimeKit`, supporting quoted display names containing commas (such as `"Yamada, Taro" <taro@example.com>`) and safe `From Name` overrides.
+- **Preflight Check & Dry-Run HTML Report Fixes**: Added `Template Syntax Error` and `Unsafe Attachment Path` issues, eliminated duplicate `Empty To` + `Invalid Email` reporting on blank addresses, and kept info-only rows (`No Attachments`, `Same Domain Concentration`) green (`ok-row`) in exported HTML reports.
+- **Batch SMTP Connection Reuse & UI Polish**: Reused a single SMTP connection across a batch send session (with automatic reconnect on disconnect), fixed CSV-folder-relative attachment existence rates in Tag Details, preserved `FileQuality` when filtering folder CSVs, localized `Mail Preview` status filtering, refreshed `Send Progress` / `Send History` state after retrying or resending, and explicitly disposed dynamic WinForms controls, tooltips, timers, and wait handles.
+- Updated README, release notes, and English/Japanese user manuals for `v1.0.4`.
+
+---
+
+## CsvMail Sender v1.0.4（日本語）
+
+CsvMail Sender v1.0.4 は、HTML差し込み・プレビューのセキュリティ強化、添付ファイルおよび設定インポートの境界保護、CSVパーサーの精度向上、バッチ送信時のSMTP接続再利用、各種バグ修正を行ったセキュリティ・品質向上リリースです。
+
+### セキュリティ強化
+
+- **HTMLメール差し込み時の自動HTMLエスケープ**: 本文形式が `HTML` の場合、CSVタグの差し込み値を自動でHTMLエンコードし、HTMLインジェクションや `<`・`>`・`&` などの記号によるレイアウト崩れを防止しました。
+- **ホワイトリスト方式のHTMLプレビュー無害化と遷移遮断**: 正規表現ベースのサニタイザーを廃止し、許可要素・許可属性・許可CSSプロパティのみを再構築するパーサー方式に刷新しました。`<script>` や `<style>` などの要素や外部URL/UNCパスを除去し、プレビュー画面での外部ナビゲーションも遮断します。
+- **CSV添付パスのフォルダー外参照ブロック**: CSVの添付列で指定できるパスを対象CSVファイルのフォルダー配下に制限し、`..` による上位参照、外部の絶対パス、UNCパスをブロックするようにしました。
+- **設定インポートの安全性強化**: インポート時にUNCパスを除去し、共通添付パスが含まれる場合のクリア確認ダイアログを追加、インポート直後の自動CSV読み込みを抑止し、全テンプレートの検証・保存完了後に旧テンプレートを整理するようにしました。
+- **エクスポートCSVの数式インジェクション対策**: ドライランCSVレポートと送信結果CSVの出力時に、先頭が `=`, `+`, `-`, `@`, タブ, 改行で始まるセル値を無害化するようにしました。
+- **SMTP認証OFF時のパスワード消去**: `認証を使用`（`Use Authentication`）をOFFにして保存した際、暗号化パスワードを空にするようにしました。
+
+### バグ修正と品質・パフォーマンス改善
+
+- **送信ログ例外時のUIロック防止**: ログファイルの作成・書き込み時にI/Oエラーが発生した場合でも、送信処理が安全に終了して進捗ダイアログを閉じられるようにしました。
+- **テンプレート複製時の下書き上書き修正**: `複製`（`Duplicate`）押下時に複製元テンプレートの下書きスロットを上書きしてしまう問題を修正し、全設定項目を引き継いで新規スロットへ複製するようにしました。
+- **CSVパーサーの単一ステートマシン統合**: 非クォートセル途中の `"`（例: `15" Monitor`）で行結合や未閉じエラーが起きないよう修正し、クォート内末尾のスペース・改行も保持するようにしました。
+- **テンプレートバックアップの衝突防止**: 同一ミリ秒内に連続保存された場合でも連番サフィックスでバックアップ名の衝突を防ぐようにしました。
+- **無効行混在時の送信レート制限修正**: 有効行の間に無効行が挟まった場合でも、送信間隔・1分あたり上限・同一ドメイン待機が確実に適用されるようにしました。
+- **MimeKitベースのアドレス検証・分割統一**: カンマを含む引用符付き表示名（`"Yamada, Taro" <taro@example.com>`）のCC/BCC分割や、差出人名併用時の安全なメッセージ構築に対応しました。
+- **送信前チェックとHTMLレポートの改善**: `テンプレート構文エラー` と `安全でない添付パス` の表示を追加し、宛先空欄時の二重エラー計上を解消、ドライランHTMLレポートで `Info` のみの正常行が緑（`ok-row`）で表示されるようにしました。
+- **SMTP接続再利用とUI/リソース管理の改善**: バッチ送信中の単一SMTP接続再利用（切断時は自動再接続）、タグ詳細での相対添付ファイル存在率の修正、フォルダーCSV選択時の品質情報保持、日本語UIでのStatusフィルター対応、再送後の画面状態更新、動的生成コントロール・ツールチップ・タイマー等の明示的破棄を実装しました。
+- README、リリースノート、英語/日本語ユーザーマニュアルを `v1.0.4` 向けに更新しました。
+
+---
+
 ## CsvMail Sender v1.0.3
 
 CsvMail Sender v1.0.3 adds comparison-based template conditionals and refreshes the bundled samples and documentation so one template can switch English/Japanese content from CSV data.

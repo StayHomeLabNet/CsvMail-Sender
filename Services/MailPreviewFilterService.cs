@@ -33,7 +33,26 @@ public sealed class MailPreviewFilterService
             return true;
         }
 
+        if (field.Key == MailPreviewFilterKeys.Status)
+        {
+            var localizedStatus = mail.IsValid
+                ? LocalizationService.T("OK")
+                : string.Join(" / ", mail.ValidationErrors.Select(LocalizationService.UserMessage));
+            var rawStatus = mail.IsValid
+                ? "OK"
+                : string.Join(" / ", mail.ValidationErrors);
+
+            return MatchesValue(localizedStatus, mode, filterValue) ||
+                   (!string.Equals(localizedStatus, rawStatus, StringComparison.Ordinal) &&
+                    MatchesValue(rawStatus, mode, filterValue));
+        }
+
         var value = GetFieldValue(mail, field.Key);
+        return MatchesValue(value, mode, filterValue);
+    }
+
+    private static bool MatchesValue(string value, string mode, string filterValue)
+    {
         return mode switch
         {
             "Equals" => string.Equals(value, filterValue, StringComparison.OrdinalIgnoreCase),
@@ -52,7 +71,9 @@ public sealed class MailPreviewFilterService
             MailPreviewFilterKeys.RowNumber => mail.RowNumber.ToString(),
             MailPreviewFilterKeys.ToAddress => mail.ToAddress,
             MailPreviewFilterKeys.Subject => mail.Subject,
-            MailPreviewFilterKeys.Status => mail.IsValid ? "OK" : string.Join(" / ", mail.ValidationErrors),
+            MailPreviewFilterKeys.Status => mail.IsValid
+                ? LocalizationService.T("OK")
+                : string.Join(" / ", mail.ValidationErrors.Select(LocalizationService.UserMessage)),
             MailPreviewFilterKeys.Body => mail.Body,
             _ when key.StartsWith(MailPreviewFilterKeys.CsvPrefix, StringComparison.Ordinal) =>
                 mail.SourceValues.TryGetValue(key[MailPreviewFilterKeys.CsvPrefix.Length..], out var value) ? value : string.Empty,

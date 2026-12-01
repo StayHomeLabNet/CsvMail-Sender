@@ -43,6 +43,15 @@ internal sealed class GeneratedMailValidator
             errors.Add($"Required tag values are empty: {string.Join(", ", emptyValueTags)}");
         }
 
+        var unsafeAttachmentPaths = input.UnsafeAttachmentPaths
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (unsafeAttachmentPaths.Length > 0)
+        {
+            errors.Add($"Blocked unsafe attachment path(s): {string.Join(", ", unsafeAttachmentPaths)}");
+        }
+
         var missingAttachmentPaths = input.AttachmentPaths
             .Where(path => !File.Exists(path))
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -75,6 +84,7 @@ internal sealed record GeneratedMailValidationInput(
     string Subject,
     string Body,
     IReadOnlyList<string> AttachmentPaths,
+    IReadOnlyList<string> UnsafeAttachmentPaths,
     IReadOnlyList<string> MissingTags,
     IReadOnlyList<string> EmptyTags,
     IReadOnlyList<string> SyntaxErrors);

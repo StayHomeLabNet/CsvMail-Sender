@@ -5,6 +5,14 @@ namespace CsvMailSender.Services;
 
 internal static class CsvParser
 {
+    private enum CellParseState
+    {
+        BeforeCell,
+        InUnquotedCell,
+        InQuotedCell,
+        AfterClosingQuote
+    }
+
     public static char ResolveDelimiter(string headerLine, CsvDelimiterMode mode)
     {
         return mode switch
@@ -33,12 +41,11 @@ internal static class CsvParser
             : requestedDelimiter;
     }
 
-    public static IEnumerable<CsvRecord> ReadRecords(string text)
+    public static string? PeekFirstNonEmptyRecordText(string text)
     {
         var record = new StringBuilder();
         var inQuotes = false;
-        var currentLine = 1;
-        var recordStartLine = 1;
+        var atFieldStart = true;
 
         for (var index = 0; index < text.Length; index++)
         {
@@ -54,12 +61,131 @@ internal static class CsvParser
                         index++;
                     }
 
+                    continue;
+                }
+
+                var candidate = record.ToString();
+                record.Clear();
+                atFieldStart = true;
+                if (ch == '\r' && index + 1 < text.Length && text[index + 1] == '\n')
+                {
+                    index++;
+                }
+
+                if (!string.IsNullOrWhiteSpace(candidate))
+                {
+                    return candidate;
+                }
+
+                continue;
+            }
+
+            if (inQuotes)
+            {
+                record.Append(ch);
+                if (ch == '"')
+                {
+                    if (index + 1 < text.Length && text[index + 1] == '"')
+                    {
+                        record.Append(text[index + 1]);
+                        index++;
+                    }
+                    else
+                    {
+                        inQuotes = false;
+                    }
+                }
+
+                continue;
+            }
+
+            if (ch == '"' && atFieldStart)
+            {
+                inQuotes = true;
+                atFieldStart = false;
+                record.Append(ch);
+                continue;
+            }
+
+            if (ch is ',' or '\t' or '|' or ';')
+            {
+                atFieldStart = true;
+            }
+            else if (!char.IsWhiteSpace(ch))
+            {
+                atFieldStart = false;
+            }
+
+            record.Append(ch);
+        }
+
+        var tail = record.ToString();
+        return string.IsNullOrWhiteSpace(tail) ? null : tail;
+    }
+
+    public static List<ParsedCsvRecord> ParseRecords(string text, char delimiter)
+    {
+        var records = new List<ParsedCsvRecord>();
+        var currentCells = new List<string>();
+        var currentCell = new StringBuilder();
+        var rawRecord = new StringBuilder();
+        var state = CellParseState.BeforeCell;
+        var currentLine = 1;
+        var recordStartLine = 1;
+
+        for (var index = 0; index < text.Length; index++)
+        {
+            var ch = text[index];
+
+            if (state == CellParseState.InQuotedCell)
+            {
+                if (ch == '"')
+                {
+                    rawRecord.Append(ch);
+                    if (index + 1 < text.Length && text[index + 1] == '"')
+                    {
+                        rawRecord.Append(text[index + 1]);
+                        currentCell.Append('"');
+                        index++;
+                    }
+                    else
+                    {
+                        state = CellParseState.AfterClosingQuote;
+                    }
+
+                    continue;
+                }
+
+                if (ch == '\r' || ch == '\n')
+                {
+                    rawRecord.Append(ch);
+                    currentCell.Append(ch);
+                    if (ch == '\r' && index + 1 < text.Length && text[index + 1] == '\n')
+                    {
+                        rawRecord.Append(text[index + 1]);
+                        currentCell.Append(text[index + 1]);
+                        index++;
+                    }
+
                     currentLine++;
                     continue;
                 }
 
-                yield return new CsvRecord(record.ToString(), recordStartLine);
-                record.Clear();
+                rawRecord.Append(ch);
+                currentCell.Append(ch);
+                continue;
+            }
+
+            if (ch == '\r' || ch == '\n')
+            {
+                FinishCurrentCell(currentCells, currentCell, state);
+                EmitRecordIfNonEmpty(records, currentCells, rawRecord, recordStartLine);
+
+                currentCells.Clear();
+                currentCell.Clear();
+                rawRecord.Clear();
+                state = CellParseState.BeforeCell;
+
                 if (ch == '\r' && index + 1 < text.Length && text[index + 1] == '\n')
                 {
                     index++;
@@ -70,95 +196,157 @@ internal static class CsvParser
                 continue;
             }
 
-            if (ch == '"')
-            {
-                record.Append(ch);
-                if (inQuotes && index + 1 < text.Length && text[index + 1] == '"')
-                {
-                    record.Append(text[index + 1]);
-                    index++;
-                }
-                else
-                {
-                    inQuotes = !inQuotes;
-                }
+            rawRecord.Append(ch);
 
+            if (ch == delimiter)
+            {
+                FinishCurrentCell(currentCells, currentCell, state);
+                currentCell.Clear();
+                state = CellParseState.BeforeCell;
                 continue;
             }
 
-            record.Append(ch);
+            switch (state)
+            {
+                case CellParseState.BeforeCell:
+                    if (ch == '"')
+                    {
+                        state = CellParseState.InQuotedCell;
+                    }
+                    else if (!char.IsWhiteSpace(ch))
+                    {
+                        state = CellParseState.InUnquotedCell;
+                        currentCell.Append(ch);
+                    }
+                    break;
+
+                case CellParseState.InUnquotedCell:
+                    currentCell.Append(ch);
+                    break;
+
+                case CellParseState.AfterClosingQuote:
+                    if (!char.IsWhiteSpace(ch))
+                    {
+                        throw new InvalidOperationException($"CSV format error at line {currentLine}: Unexpected character after closing quote.");
+                    }
+                    break;
+            }
         }
 
-        if (inQuotes)
+        if (state == CellParseState.InQuotedCell)
         {
             throw new InvalidOperationException($"CSV format error at line {recordStartLine}: Quoted field was not closed.");
         }
 
-        if (record.Length > 0)
+        if (rawRecord.Length > 0)
         {
-            yield return new CsvRecord(record.ToString(), recordStartLine);
+            FinishCurrentCell(currentCells, currentCell, state);
+            EmitRecordIfNonEmpty(records, currentCells, rawRecord, recordStartLine);
         }
+
+        return records;
     }
 
     public static string[] ParseRecord(string record, char delimiter, int physicalLineNumber = 1)
     {
         var cells = new List<string>();
         var cell = new StringBuilder();
-        var inQuotes = false;
-        var cellWasQuoted = false;
-        var quotedFieldClosed = false;
+        var state = CellParseState.BeforeCell;
 
         for (var index = 0; index < record.Length; index++)
         {
             var ch = record[index];
-            if (ch == '"')
+
+            if (state == CellParseState.InQuotedCell)
             {
-                if (inQuotes && index + 1 < record.Length && record[index + 1] == '"')
+                if (ch == '"')
                 {
-                    cell.Append('"');
-                    index++;
-                }
-                else if (!inQuotes && cell.ToString().Trim().Length == 0)
-                {
-                    inQuotes = true;
-                    cellWasQuoted = true;
-                    cell.Clear();
-                }
-                else if (inQuotes)
-                {
-                    inQuotes = false;
-                    quotedFieldClosed = true;
+                    if (index + 1 < record.Length && record[index + 1] == '"')
+                    {
+                        cell.Append('"');
+                        index++;
+                    }
+                    else
+                    {
+                        state = CellParseState.AfterClosingQuote;
+                    }
                 }
                 else
                 {
                     cell.Append(ch);
                 }
-            }
-            else if (ch == delimiter && !inQuotes)
-            {
-                cells.Add(FinishCell(cell, cellWasQuoted));
-                cell.Clear();
-                cellWasQuoted = false;
-                quotedFieldClosed = false;
-            }
-            else
-            {
-                if (quotedFieldClosed && !char.IsWhiteSpace(ch))
-                {
-                    throw new InvalidOperationException($"CSV format error at line {physicalLineNumber}: Unexpected character after closing quote.");
-                }
 
-                cell.Append(ch);
+                continue;
+            }
+
+            if (ch == delimiter)
+            {
+                FinishCurrentCell(cells, cell, state);
+                cell.Clear();
+                state = CellParseState.BeforeCell;
+                continue;
+            }
+
+            switch (state)
+            {
+                case CellParseState.BeforeCell:
+                    if (ch == '"')
+                    {
+                        state = CellParseState.InQuotedCell;
+                    }
+                    else if (!char.IsWhiteSpace(ch))
+                    {
+                        state = CellParseState.InUnquotedCell;
+                        cell.Append(ch);
+                    }
+                    break;
+
+                case CellParseState.InUnquotedCell:
+                    cell.Append(ch);
+                    break;
+
+                case CellParseState.AfterClosingQuote:
+                    if (!char.IsWhiteSpace(ch))
+                    {
+                        throw new InvalidOperationException($"CSV format error at line {physicalLineNumber}: Unexpected character after closing quote.");
+                    }
+                    break;
             }
         }
 
-        if (inQuotes)
+        if (state == CellParseState.InQuotedCell)
         {
             throw new InvalidOperationException($"CSV format error at line {physicalLineNumber}: Quoted field was not closed.");
         }
 
-        cells.Add(FinishCell(cell, cellWasQuoted));
+        FinishCurrentCell(cells, cell, state);
         return cells.ToArray();
+    }
+
+    private static void FinishCurrentCell(List<string> cells, StringBuilder currentCell, CellParseState state)
+    {
+        var value = state switch
+        {
+            CellParseState.InQuotedCell or CellParseState.AfterClosingQuote => currentCell.ToString(),
+            CellParseState.InUnquotedCell => currentCell.ToString().Trim(),
+            _ => string.Empty
+        };
+        cells.Add(value);
+    }
+
+    private static void EmitRecordIfNonEmpty(
+        List<ParsedCsvRecord> records,
+        List<string> currentCells,
+        StringBuilder rawRecord,
+        int startLine)
+    {
+        if (string.IsNullOrWhiteSpace(rawRecord.ToString()) &&
+            currentCells.All(string.IsNullOrEmpty))
+        {
+            return;
+        }
+
+        records.Add(new ParsedCsvRecord(currentCells.ToArray(), startLine));
     }
 
     private static char DetectDelimiter(string headerLine)
@@ -179,35 +367,46 @@ internal static class CsvParser
     {
         var count = 0;
         var inQuotes = false;
+        var atFieldStart = true;
 
         for (var index = 0; index < record.Length; index++)
         {
             var ch = record[index];
-            if (ch == '"')
+            if (inQuotes)
             {
-                if (inQuotes && index + 1 < record.Length && record[index + 1] == '"')
+                if (ch == '"')
                 {
-                    index++;
+                    if (index + 1 < record.Length && record[index + 1] == '"')
+                    {
+                        index++;
+                    }
+                    else
+                    {
+                        inQuotes = false;
+                    }
                 }
-                else
-                {
-                    inQuotes = !inQuotes;
-                }
+
+                continue;
             }
-            else if (ch == delimiter && !inQuotes)
+
+            if (ch == '"' && atFieldStart)
+            {
+                inQuotes = true;
+                atFieldStart = false;
+            }
+            else if (ch == delimiter)
             {
                 count++;
+                atFieldStart = true;
+            }
+            else if (!char.IsWhiteSpace(ch))
+            {
+                atFieldStart = false;
             }
         }
 
         return count;
     }
-
-    private static string FinishCell(StringBuilder cell, bool cellWasQuoted)
-    {
-        var value = cell.ToString();
-        return cellWasQuoted ? value.TrimEnd() : value.Trim();
-    }
 }
 
-internal sealed record CsvRecord(string Text, int StartLine);
+internal sealed record ParsedCsvRecord(string[] Cells, int StartLine);

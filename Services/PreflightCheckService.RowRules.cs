@@ -11,7 +11,18 @@ public sealed partial class PreflightCheckService
 
     private static void AddRowLevelIssues(List<PreflightIssue> issues, GeneratedMail mail)
     {
-        if (!EmailValidator.IsValid(mail.ToAddress))
+        if (string.IsNullOrWhiteSpace(mail.ToAddress))
+        {
+            issues.Add(new PreflightIssue(
+                "Error",
+                "Empty To",
+                $"Row {mail.RowNumber}",
+                string.Empty,
+                "The To address is empty.",
+                "Email Column",
+                "Fill the recipient email address in the CSV before sending."));
+        }
+        else if (!EmailValidator.IsValid(mail.ToAddress))
         {
             issues.Add(new PreflightIssue(
                 "Error",
@@ -57,18 +68,6 @@ public sealed partial class PreflightCheckService
                 "This mail will be sent without attachments.",
                 "Attachment settings",
                 "No action is needed if attachments are optional. Otherwise add common attachments or an attachment column."));
-        }
-
-        if (string.IsNullOrWhiteSpace(mail.ToAddress))
-        {
-            issues.Add(new PreflightIssue(
-                "Error",
-                "Empty To",
-                $"Row {mail.RowNumber}",
-                string.Empty,
-                "The To address is empty.",
-                "Email Column",
-                "Fill the recipient email address in the CSV before sending."));
         }
 
         var unresolvedTags = FindUnresolvedTags(mail.Subject)
@@ -130,6 +129,28 @@ public sealed partial class PreflightCheckService
                 error,
                 tags,
                 $"Make the template tag name match a CSV header, or add the missing CSV column(s): {tags}."));
+        }
+        else if (error.StartsWith("Template syntax error:", StringComparison.OrdinalIgnoreCase))
+        {
+            issues.Add(new PreflightIssue(
+                "Error",
+                "Template Syntax Error",
+                $"Row {mail.RowNumber}",
+                mail.ToAddress,
+                error,
+                "Subject / Body / CC / BCC",
+                "Check [[if:...]], [[else]], [[endif]], and [[tag]] brackets in the template."));
+        }
+        else if (error.StartsWith("Blocked unsafe attachment path(s):", StringComparison.OrdinalIgnoreCase))
+        {
+            issues.Add(new PreflightIssue(
+                "Error",
+                "Unsafe Attachment Path",
+                $"Row {mail.RowNumber}",
+                mail.ToAddress,
+                error,
+                "Attachment Column",
+                "Place row attachments inside the CSV folder using a relative path, without '..' or UNC paths."));
         }
         else if (error.StartsWith("Attachment files not found:", StringComparison.OrdinalIgnoreCase))
         {

@@ -119,6 +119,7 @@ public sealed class MailPreviewForm : Form
 
         BuildGrid();
         BuildFilterChoices();
+        ConfigureWebPreviewSafety();
         BuildUi();
         UiStyle.ApplyFormTheme(this);
         LoadRows();
@@ -573,6 +574,19 @@ public sealed class MailPreviewForm : Form
 
         CampaignInfo = form.ResultCampaignInfo;
         RefreshCampaignInfoLabel();
+    }
+
+    private void ConfigureWebPreviewSafety()
+    {
+        _webBodyPreview.NewWindow += (_, e) => e.Cancel = true;
+        _webBodyPreview.Navigating += (_, e) =>
+        {
+            var url = e.Url?.ToString() ?? string.Empty;
+            if (!url.StartsWith("about:blank", StringComparison.OrdinalIgnoreCase))
+            {
+                e.Cancel = true;
+            }
+        };
     }
 
     private Control BuildBodyPreviewTabs()

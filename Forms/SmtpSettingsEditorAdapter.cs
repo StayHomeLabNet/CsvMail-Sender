@@ -47,6 +47,7 @@ internal sealed class SmtpSettingsEditorAdapter
 
     public SmtpSettings BuildSettings()
     {
+        var useAuthentication = _chkUseAuthentication.Checked;
         return new SmtpSettings
         {
             Host = _txtHost.Text.Trim(),
@@ -55,11 +56,11 @@ internal sealed class SmtpSettingsEditorAdapter
                 ? mode
                 : _cmbEncryption.SelectedItem is SmtpEncryptionModeComboBoxItem item
                     ? item.Value
-                : SmtpEncryptionMode.StartTls,
+                    : SmtpEncryptionMode.StartTls,
             AllowInvalidServerCertificate = _chkAllowInvalidCertificate.Checked,
-            UseAuthentication = _chkUseAuthentication.Checked,
+            UseAuthentication = useAuthentication,
             UserName = _txtUser.Text.Trim(),
-            PasswordEncrypted = DpapiUtil.Protect(_txtPassword.Text),
+            PasswordEncrypted = useAuthentication ? DpapiUtil.Protect(_txtPassword.Text) : string.Empty,
             FromAddress = _txtFromAddress.Text.Trim(),
             FromName = _txtFromName.Text.Trim(),
             TestToAddress = _txtTestToAddress.Text.Trim()
@@ -78,7 +79,12 @@ internal sealed class SmtpSettingsEditorAdapter
         _txtUser.Text = settings.UserName;
         _chkAllowInvalidCertificate.Checked = settings.AllowInvalidServerCertificate;
         _chkUseAuthentication.Checked = settings.UseAuthentication;
-        if (DpapiUtil.TryUnprotect(settings.PasswordEncrypted, out var plainPassword))
+        if (!settings.UseAuthentication)
+        {
+            _txtPassword.Text = string.Empty;
+            _lblPasswordNotice.Text = string.Empty;
+        }
+        else if (DpapiUtil.TryUnprotect(settings.PasswordEncrypted, out var plainPassword))
         {
             _txtPassword.Text = plainPassword;
             _lblPasswordNotice.Text = string.Empty;

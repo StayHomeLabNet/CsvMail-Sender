@@ -162,7 +162,16 @@ public sealed class TemplateStore
     {
         Directory.CreateDirectory(_templateBackupsDirectory);
         var storageName = FileNamePolicy.GetStorageName(templateName);
-        var backupPath = Path.Combine(_templateBackupsDirectory, $"{storageName}_{DateTime.Now:yyyyMMdd_HHmmssfff}.json");
+        var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmssfff");
+        var baseBackupPath = Path.Combine(_templateBackupsDirectory, $"{storageName}_{timestamp}.json");
+        var backupPath = baseBackupPath;
+        var suffix = 2;
+        while (File.Exists(backupPath))
+        {
+            backupPath = Path.Combine(_templateBackupsDirectory, $"{storageName}_{timestamp}_{suffix}.json");
+            suffix++;
+        }
+
         File.Copy(filePath, backupPath, overwrite: false);
     }
 
@@ -202,6 +211,11 @@ public sealed class TemplateStore
         }
 
         var timestamp = fileName[prefix.Length..];
+        if (timestamp.Length > 18 && timestamp[18] == '_')
+        {
+            timestamp = timestamp[..18];
+        }
+
         return DateTime.TryParseExact(timestamp, "yyyyMMdd_HHmmssfff", null, System.Globalization.DateTimeStyles.None, out var parsed)
             ? parsed
             : File.GetCreationTime(path);

@@ -76,7 +76,7 @@ internal sealed class TemplateWorkflowController
         {
             SelectTemplateByName(_getSettings().LastTemplateName);
         }
-        else
+        else if (_templateComboBox.Items.Count > 0)
         {
             _templateComboBox.SelectedIndex = 0;
         }
@@ -133,6 +133,24 @@ internal sealed class TemplateWorkflowController
         {
             IsLoadingTemplate = false;
         }
+    }
+
+    public void LoadDuplicatedTemplateIntoEditor(MailTemplate duplicatedTemplate)
+    {
+        IsLoadingTemplate = true;
+        try
+        {
+            ActiveDraftSlotKey = TemplateDraftService.NewTemplateDraftSlotKey;
+            _templateComboBox.SelectedItem = null;
+            _templateEditor.ApplyTemplate(duplicatedTemplate, _getCsvHeaders());
+            _clearTemplateDraftDirty();
+        }
+        finally
+        {
+            IsLoadingTemplate = false;
+        }
+
+        _markTemplateDraftDirty();
     }
 
     public void SaveTemplateFromEditor()

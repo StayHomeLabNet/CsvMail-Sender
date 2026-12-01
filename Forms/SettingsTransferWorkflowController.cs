@@ -88,20 +88,49 @@ internal sealed class SettingsTransferWorkflowController
         try
         {
             var currentSettings = _getSettings();
-            var result = _settingsTransferService.Import(
+            var previewResult = _settingsTransferService.Import(
                 dialog.FileName,
                 currentSettings.Smtp,
                 currentSettings.SmtpProfiles,
                 currentSettings.SelectedSmtpProfileName);
 
-            foreach (var template in _templateStore.LoadAll())
+            var hasCommonAttachments = previewResult.Templates.Any(template => template.CommonAttachmentPaths.Count > 0) ||
+                                       previewResult.Settings.TemplateDrafts.Values.Any(draft => draft.CommonAttachmentPaths.Count > 0);
+            var clearCommonAttachments = false;
+            if (hasCommonAttachments)
             {
-                _templateStore.Delete(template.Name);
+                clearCommonAttachments = MessageBox.Show(
+                    _owner,
+                    LocalizationService.T("The imported file includes common attachment paths. Clear them for safety? (Choose No to keep the paths)"),
+                    LocalizationService.T("Import Settings"),
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning) == DialogResult.Yes;
             }
+
+            var result = clearCommonAttachments
+                ? _settingsTransferService.Import(
+                    dialog.FileName,
+                    currentSettings.Smtp,
+                    currentSettings.SmtpProfiles,
+                    currentSettings.SelectedSmtpProfileName,
+                    clearCommonAttachments: true)
+                : previewResult;
+
+            var existingTemplateNames = _templateStore.LoadAll()
+                .Select(template => template.Name)
+                .ToList();
+            var importedNames = result.Templates
+                .Select(template => template.Name)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             foreach (var template in result.Templates)
             {
                 _templateStore.Save(template);
+            }
+
+            foreach (var oldName in existingTemplateNames.Where(name => !importedNames.Contains(name)))
+            {
+                _templateStore.Delete(oldName);
             }
 
             var importedSettings = result.Settings;

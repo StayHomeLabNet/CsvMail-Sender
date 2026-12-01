@@ -577,12 +577,28 @@ public sealed partial class MainForm : Form
     {
         try
         {
-            var template = BuildTemplateFromEditor();
-            template.Name = string.IsNullOrWhiteSpace(template.Name) ? "New Template - Copy" : $"{template.Name} - Copy";
-            _txtTemplateName.Text = template.Name;
-            _txtTemplateSubject.Text = template.Subject;
-            _txtTemplateBody.Text = template.Body;
-            _cmbTemplate.SelectedItem = null;
+            SaveTemplateDraftIfNeeded();
+            var draft = _templateEditor.BuildDraft();
+            var duplicatedName = string.IsNullOrWhiteSpace(draft.Name)
+                ? "New Template - Copy"
+                : $"{draft.Name.Trim()} - Copy";
+            var duplicatedTemplate = new MailTemplate
+            {
+                Name = duplicatedName,
+                Subject = draft.Subject,
+                Body = draft.Body,
+                BodyFormat = draft.BodyFormat,
+                CcAddresses = draft.CcAddresses,
+                BccAddresses = draft.BccAddresses,
+                CcColumnName = draft.CcColumnName,
+                BccColumnName = draft.BccColumnName,
+                AttachmentColumnName = draft.AttachmentColumnName,
+                CommonAttachmentPaths = draft.CommonAttachmentPaths.ToList(),
+                RequiredTags = draft.RequiredTags.ToList()
+            };
+
+            _templateWorkflow.LoadDuplicatedTemplateIntoEditor(duplicatedTemplate);
+            SaveTemplateDraftIfNeeded();
         }
         catch (Exception ex)
         {
@@ -744,12 +760,6 @@ public sealed partial class MainForm : Form
         _templateWorkflow.RefreshTemplates();
         _templateWorkflow.RestoreDraftIfAvailable();
         UpdateAvailableTags();
-
-        if (!string.IsNullOrWhiteSpace(_settings.LastCsvPath) &&
-            (File.Exists(_settings.LastCsvPath) || Directory.Exists(_settings.LastCsvPath)))
-        {
-            _csvWorkflow.TryLoad(_settings.LastCsvPath);
-        }
     }
 
     private SmtpSettings GetCurrentSmtpSettings()
@@ -969,6 +979,24 @@ public sealed partial class MainForm : Form
         {
             control.Visible = visible;
         }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _csvWorkflow.StopFolderWatcher();
+            _tagUpdateTimer.Stop();
+            _tagUpdateTimer.Dispose();
+            _startupHideTimer?.Stop();
+            _startupHideTimer?.Dispose();
+            _startupHideTimer = null;
+            _tagDisplay.UpdateAvailableTags(includeDetails: false);
+            _tagToolTip.Dispose();
+            _tagInsertion.Dispose();
+        }
+
+        base.Dispose(disposing);
     }
 
 }

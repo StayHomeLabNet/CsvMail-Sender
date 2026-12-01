@@ -8,7 +8,7 @@
 
 [Overview](#overview) ・ [Screenshots](#screenshots) ・ [Key Features](#key-features) ・ [Requirements](#requirements) ・ [Build](#build) ・ [Quick Start](#quick-start) ・ [Template Tags](#template-tags) ・ [SMTP Settings](#smtp-settings) ・ [Documentation](#documentation) ・ [Safety Notes](#safety-notes)
 
-![version](https://img.shields.io/badge/version-1.0.3-blue)
+![version](https://img.shields.io/badge/version-1.0.4-blue)
 ![license](https://img.shields.io/badge/license-MIT-green)
 ![platform](https://img.shields.io/badge/platform-Windows-orange)
 ![app](https://img.shields.io/badge/app-WinForms-purple)
@@ -27,7 +27,7 @@
 
 CsvMail Sender is a Windows Forms app for sending personalized email from CSV data. It loads one CSV file or a folder of CSV files, replaces template tags with row values, previews generated messages, checks for problems before sending, and sends selected rows through SMTP.
 
-Current version: `v1.0.3`
+Current version: `v1.0.4`
 
 ## Screenshots
 
@@ -49,13 +49,13 @@ Current version: `v1.0.3`
 - Insert tags from Available Tags or with `[[` autocomplete.
 - Use fixed CC/BCC values or CC/BCC columns from the CSV.
 - Attach common files or per-row files from an attachment column.
-- Resolve relative attachment paths from the folder that contains the source CSV.
-- Send text or HTML email.
-- Block active/external HTML preview content such as scripts and external URLs.
-- Run Preflight Check for invalid addresses, missing tags, unresolved rendered tags, missing attachments, duplicates, same content for all rows, large BCC usage, and same-domain concentration.
-- Export dry-run reports as CSV or HTML.
+- Resolve relative attachment paths from the folder that contains the source CSV, and block unsafe traversal, external, or UNC paths in CSV attachment columns.
+- Send text or HTML email, with automatic HTML encoding for CSV tag values in HTML mode.
+- Sanitize HTML preview with a whitelist parser and block external navigation/URLs.
+- Run Preflight Check for invalid/empty addresses, template syntax errors, unsafe attachment paths, missing tags, unresolved rendered tags, missing attachments, duplicates, same content for all rows, large BCC usage, and same-domain concentration.
+- Export dry-run reports as CSV (with spreadsheet formula neutralization) or HTML.
 - Review a final send summary before sending.
-- Manage multiple SMTP profiles, including authentication-free SMTP relay settings.
+- Manage multiple SMTP profiles, including authentication-free SMTP relay settings, and reuse a single SMTP connection during batch sends.
 - Test SMTP sending before bulk send.
 - Control send speed with interval, per-minute limit, and same-domain wait.
 - Show estimated total send time and estimated remaining time in preview and progress windows.
@@ -93,6 +93,23 @@ Run the lightweight test project:
 ```powershell
 dotnet run --project "CsvMailSender.Tests\CsvMailSender.Tests.csproj"
 ```
+
+## What's New in v1.0.4
+
+- Hardened HTML email generation by HTML-encoding CSV tag values automatically in HTML mode.
+- Replaced the regex-based HTML preview sanitizer with a whitelist parser/serializer and blocked non-blank WebBrowser navigation.
+- Restricted CSV attachment column paths to stay within the source CSV folder, blocking `..` traversal, external absolute paths, and UNC paths.
+- Hardened settings import by stripping UNC paths, prompting to clear imported common attachment paths, avoiding automatic CSV reload on import, and replacing old templates only after new templates are validated and saved.
+- Added spreadsheet formula neutralization (`=`, `+`, `-`, `@`, tab/newline prefixes) when exporting dry-run CSV reports and send results CSV files.
+- Cleared stored encrypted SMTP passwords when `Use Authentication` is turned off.
+- Fixed a UI modal lockup in `Send Progress` if send log creation or writing fails with an I/O error.
+- Fixed template `Duplicate` so duplicating a template no longer overwrites the source template's draft slot and copies all template fields cleanly.
+- Unified `CsvParser` into a single quote-aware state machine so mid-field quotes in unquoted cells and trailing spaces inside quoted cells are handled accurately.
+- Prevented template backup filename collisions during rapid consecutive saves.
+- Enforced send rate limits (`Interval`, `Max / Min`, `Same Domain Wait`) reliably even when invalid rows appear between valid rows.
+- Unified email validation and recipient splitting on `MimeKit`, supporting quoted display names with commas (such as `"Yamada, Taro" <taro@example.com>`) and safe `From Name` overrides.
+- Improved `Preflight Check` and dry-run HTML reports (added `Template Syntax Error` and `Unsafe Attachment Path` issues, removed duplicate `Empty To` + `Invalid Email` reporting, and kept info-only rows green in HTML reports).
+- Reused a single SMTP connection across a batch send session (with automatic reconnect on disconnect), fixed CSV-folder-relative attachment existence rates in Tag Details, preserved `FileQuality` when filtering folder CSVs, localized `Mail Preview` status filtering, refreshed UI state after retrying/resending, and explicitly disposed dynamic WinForms controls and timers.
 
 ## What's New in v1.0.3
 

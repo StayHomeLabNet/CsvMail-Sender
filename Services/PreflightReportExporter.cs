@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using CsvMailSender.Models;
+using CsvMailSender.Utils;
 
 namespace CsvMailSender.Services;
 
@@ -166,9 +167,11 @@ public sealed class PreflightReportExporter
                 var validationErrors = mail.ValidationErrors.Count > 0
                     ? string.Join(" | ", mail.ValidationErrors)
                     : "None";
-                var cssClass = !mail.IsValid
+                var hasErrorIssue = relatedIssues?.Any(issue => string.Equals(issue.Severity, "Error", StringComparison.OrdinalIgnoreCase)) == true;
+                var hasWarningIssue = relatedIssues?.Any(issue => string.Equals(issue.Severity, "Warning", StringComparison.OrdinalIgnoreCase)) == true;
+                var cssClass = !mail.IsValid || hasErrorIssue
                     ? "error-row"
-                    : relatedIssues is { Count: > 0 }
+                    : hasWarningIssue
                         ? "warning-row"
                         : "ok-row";
 
@@ -228,8 +231,7 @@ public sealed class PreflightReportExporter
 
     private static string EscapeCsv(string? value)
     {
-        var safe = (value ?? string.Empty).Replace("\"", "\"\"");
-        return $"\"{safe}\"";
+        return CsvExportUtil.EscapeCell(value);
     }
 
     private static string HtmlEncode(string? value)

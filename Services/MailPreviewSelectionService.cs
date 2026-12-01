@@ -24,8 +24,11 @@ public sealed class MailPreviewSelectionService
     {
         var firstErrors = invalidMails
             .Take(5)
-            .Select(mail => $"Row {mail.RowNumber}: {string.Join(" / ", mail.ValidationErrors)}");
-        return $"Unchecked or fix the {invalidMails.Count} invalid selected row(s) before sending.{Environment.NewLine}{Environment.NewLine}{string.Join(Environment.NewLine, firstErrors)}";
+            .Select(mail => $"{LocalizationService.T("Row")} {mail.RowNumber}: {string.Join(" / ", mail.ValidationErrors.Select(LocalizationService.UserMessage))}");
+        var header = string.Format(
+            LocalizationService.T("Uncheck or fix the {0} invalid selected row(s) before sending."),
+            invalidMails.Count);
+        return $"{header}{Environment.NewLine}{Environment.NewLine}{string.Join(Environment.NewLine, firstErrors)}";
     }
 }
 
@@ -48,7 +51,7 @@ public sealed class MailSelectionResult
     public IReadOnlyList<GeneratedMail> InvalidMails { get; }
     public string Message { get; }
 
-    public static MailSelectionResult Empty => new(MailSelectionState.Empty, [], [], "Please check at least one row to send.");
+    public static MailSelectionResult Empty => new(MailSelectionState.Empty, [], [], LocalizationService.T("Please check at least one row to send."));
 
     public static MailSelectionResult Valid(IReadOnlyList<GeneratedMail> mails)
     {

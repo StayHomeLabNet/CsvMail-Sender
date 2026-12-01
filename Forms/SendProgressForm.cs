@@ -46,8 +46,13 @@ public sealed class SendProgressForm : Form
     private readonly CancellationTokenSource _cts = new();
     private readonly Dictionary<int, DateTime> _sendStartedAtUtc = new();
     private readonly List<double> _sendDurationsSeconds = [];
+    private readonly HashSet<int> _succeededRowNumbers = [];
     private string? _logFilePath;
     private bool _isPaused;
+    private bool _ctsDisposed;
+    private bool _completedHandled;
+
+    public IReadOnlySet<int> SucceededRowNumbers => _succeededRowNumbers;
 
     public SendProgressForm(IReadOnlyList<GeneratedMail> mails, SmtpSettings settings, SendCampaignInfo campaignInfo, int intervalSeconds, SendRateOptions rateOptions, SendErrorMode errorMode, SendLogOptions? logOptions = null)
     {
@@ -64,8 +69,20 @@ public sealed class SendProgressForm : Form
         Size = new Size(980, 600);
 
         _sendQueueService = new SendQueueService(new SmtpMailSender(), new SendLogWriter(_logOptions));
-        _sendQueueService.ProgressChanged += (_, args) => BeginInvoke(new Action(() => UpdateProgress(args)));
-        _sendQueueService.Completed += (_, args) => BeginInvoke(new Action(() => Complete(args)));
+        _sendQueueService.ProgressChanged += (_, args) =>
+        {
+            if (IsHandleCreated && !IsDisposed)
+            {
+                BeginInvoke(new Action(() => UpdateProgress(args)));
+            }
+        };
+        _sendQueueService.Completed += (_, args) =>
+        {
+            if (IsHandleCreated && !IsDisposed)
+            {
+                BeginInvoke(new Action(() => Complete(args)));
+            }
+        };
 
         _dgv.Columns.Add("RowNumber", "Row");
         _dgv.Columns.Add("ToAddress", "To");
@@ -146,7 +163,17 @@ public sealed class SendProgressForm : Form
         _btnStop.Click += (_, _) =>
         {
             _sendQueueService.Stop();
-            _cts.Cancel();
+            if (!_ctsDisposed)
+            {
+                try
+                {
+                    _cts.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            }
+
             _btnStop.Enabled = false;
         };
 
@@ -194,15 +221,49 @@ public sealed class SendProgressForm : Form
 
         Shown += async (_, _) =>
         {
-            await _sendQueueService.StartAsync(mails, settings, _campaignInfo, intervalSeconds, rateOptions, errorMode, _cts.Token);
+            try
+            {
+                await _sendQueueService.StartAsync(mails, settings, _campaignInfo, intervalSeconds, rateOptions, errorMode, _cts.Token);
+            }
+            catch (Exception ex)
+            {
+                Complete(new SendCompletedEventArgs(_logFilePath ?? string.Empty, _succeededRowNumbers.Count, mails.Count - _succeededRowNumbers.Count, true, ex.Message));
+            }
         };
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            DisposeCts();
+            _sendQueueService.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
+
+    private void DisposeCts()
+    {
+        if (_ctsDisposed)
+        {
+            return;
+        }
+
+        _ctsDisposed = true;
+        _cts.Dispose();
     }
 
     private void UpdateProgress(SendProgressChangedEventArgs args)
     {
+        if (args.Status == MailSendStatus.Success)
+        {
+            _succeededRowNumbers.Add(args.CurrentMail.RowNumber);
+        }
+
         _logFilePath = args.LogFilePath;
-        _progressBar.Maximum = args.TotalCount;
-        _progressBar.Value = Math.Min(args.CurrentIndex, args.TotalCount);
+        _progressBar.Maximum = Math.Max(1, args.TotalCount);
+        _progressBar.Value = Math.Clamp(args.CurrentIndex, 0, _progressBar.Maximum);
         _lblProgressText.Text = $"{LocalizationService.T("Progress")}: {args.CurrentIndex} / {args.TotalCount}";
         _lblCurrentEmail.Text = $"{LocalizationService.T("Current")}: {args.CurrentMail.ToAddress}";
         _lblCountdown.Text = args.CountdownSeconds > 0
@@ -231,6 +292,7 @@ public sealed class SendProgressForm : Form
             MailSendStatus.Sending => LocalizationService.T("Sending"),
             MailSendStatus.Success => LocalizationService.T("Success"),
             MailSendStatus.Failed => LocalizationService.T("Failed"),
+            MailSendStatus.Pending => LocalizationService.T("Pending"),
             _ => args.Status.ToString()
         };
         row.Cells[4].Value = LocalizationService.UserMessage(args.ErrorMessage);
@@ -239,11 +301,17 @@ public sealed class SendProgressForm : Form
 
     private void Complete(SendCompletedEventArgs args)
     {
-        _cts.Dispose();
+        if (_completedHandled)
+        {
+            return;
+        }
+
+        _completedHandled = true;
+        DisposeCts();
         _logFilePath = args.LogFilePath;
         _btnPauseResume.Enabled = false;
         _btnStop.Enabled = false;
-        _btnOpenLog.Enabled = true;
+        _btnOpenLog.Enabled = !string.IsNullOrWhiteSpace(_logFilePath) && File.Exists(_logFilePath);
         _btnExportResults.Enabled = true;
         _btnRetryFailed.Enabled = GetFailedMails().Count > 0;
         _btnClose.Enabled = true;
@@ -251,6 +319,16 @@ public sealed class SendProgressForm : Form
         UpdateEstimatedTotal();
         _lblEstimatedRemaining.Text = $"{LocalizationService.T("Estimated remaining")}: 00:00";
         _lblEstimatedCompletion.Text = $"{LocalizationService.T("Estimated completion")}: {DateTime.Now:yyyy-MM-dd HH:mm}";
+
+        if (!string.IsNullOrWhiteSpace(args.FatalErrorMessage))
+        {
+            MessageBox.Show(
+                $"{LocalizationService.T("Sending stopped.")}{Environment.NewLine}{args.FatalErrorMessage}{Environment.NewLine}{LocalizationService.T("Success")}: {args.SuccessCount}, {LocalizationService.T("Failed")}: {args.FailedCount}",
+                LocalizationService.T("Send Result"),
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Error);
+            return;
+        }
 
         var message = args.WasStopped
             ? $"{LocalizationService.T("Sending stopped.")} {LocalizationService.T("Success")}: {args.SuccessCount}, {LocalizationService.T("Failed")}: {args.FailedCount}"
@@ -272,8 +350,11 @@ public sealed class SendProgressForm : Form
 
     private int EstimateRemainingSeconds(SendProgressChangedEventArgs args)
     {
+        var skipCount = args.Status == MailSendStatus.Pending
+            ? Math.Max(0, args.CurrentIndex - 1)
+            : Math.Min(args.CurrentIndex, _mails.Count);
         var nextMails = _mails
-            .Skip(Math.Min(args.CurrentIndex, _mails.Count))
+            .Skip(skipCount)
             .ToList();
         return args.CountdownSeconds + SendDurationEstimator.EstimateTotalSeconds(
             nextMails,
@@ -345,6 +426,51 @@ public sealed class SendProgressForm : Form
 
         using var retryForm = new SendProgressForm(failedMails, _settings, _campaignInfo, _intervalSeconds, _rateOptions, _errorMode, _logOptions);
         retryForm.ShowDialog(this);
+
+        if (retryForm.SucceededRowNumbers.Count > 0)
+        {
+            foreach (var row in _dgv.Rows.Cast<DataGridViewRow>())
+            {
+                var rowNumber = Convert.ToInt32(row.Cells[0].Value);
+                if (retryForm.SucceededRowNumbers.Contains(rowNumber))
+                {
+                    _succeededRowNumbers.Add(rowNumber);
+                    row.Cells[3].Value = LocalizationService.T("Success");
+                    row.Cells[4].Value = string.Empty;
+                    ApplyRowStyle(row, MailSendStatus.Success);
+                }
+            }
+
+            RefreshCountsFromGrid();
+            _btnRetryFailed.Enabled = GetFailedMails().Count > 0;
+        }
+    }
+
+    private void RefreshCountsFromGrid()
+    {
+        var successCount = 0;
+        var failedCount = 0;
+        var pendingCount = 0;
+        foreach (var row in _dgv.Rows.Cast<DataGridViewRow>())
+        {
+            var statusEn = LocalizationService.ToEnglish(Convert.ToString(row.Cells[3].Value) ?? string.Empty);
+            if (string.Equals(statusEn, "Success", StringComparison.OrdinalIgnoreCase))
+            {
+                successCount++;
+            }
+            else if (string.Equals(statusEn, "Failed", StringComparison.OrdinalIgnoreCase))
+            {
+                failedCount++;
+            }
+            else
+            {
+                pendingCount++;
+            }
+        }
+
+        _lblSuccess.Text = $"{LocalizationService.T("Success")}: {successCount}";
+        _lblFailed.Text = $"{LocalizationService.T("Failed")}: {failedCount}";
+        _lblPending.Text = $"{LocalizationService.T("Pending")}: {pendingCount}";
     }
 
     private void ExportResultsCsv()
@@ -368,21 +494,15 @@ public sealed class SendProgressForm : Form
         foreach (var row in _dgv.Rows.Cast<DataGridViewRow>())
         {
             lines.Add(string.Join(",",
-                EscapeCsv(Convert.ToString(row.Cells[0].Value)),
-                EscapeCsv(Convert.ToString(row.Cells[1].Value)),
-                EscapeCsv(Convert.ToString(row.Cells[2].Value)),
-                EscapeCsv(Convert.ToString(row.Cells[3].Value)),
-                EscapeCsv(Convert.ToString(row.Cells[4].Value))));
+                CsvExportUtil.EscapeCell(Convert.ToString(row.Cells[0].Value)),
+                CsvExportUtil.EscapeCell(Convert.ToString(row.Cells[1].Value)),
+                CsvExportUtil.EscapeCell(Convert.ToString(row.Cells[2].Value)),
+                CsvExportUtil.EscapeCell(Convert.ToString(row.Cells[3].Value)),
+                CsvExportUtil.EscapeCell(Convert.ToString(row.Cells[4].Value))));
         }
 
         File.WriteAllLines(dialog.FileName, lines, Encoding.UTF8);
         MessageBox.Show(LocalizationService.T("Results exported."), LocalizationService.T("Export Results"), MessageBoxButtons.OK, MessageBoxIcon.Information);
-    }
-
-    private static string EscapeCsv(string? value)
-    {
-        var safe = (value ?? string.Empty).Replace("\"", "\"\"");
-        return $"\"{safe}\"";
     }
 
     private static SendCampaignInfo CloneCampaignInfo(SendCampaignInfo campaignInfo)
